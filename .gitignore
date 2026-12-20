@@ -1,0 +1,31 @@
+# Secrets & local env (NEVER push)
+.env
+.env.*
+!.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+
+# Dependencies & Virtual Environments
+node_modules/
+dist/
+build/
+.venv/
+backend/.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local runtime uploads, cache & user data (keep folder structure only)
+backend/data/uploads/*
+!backend/data/uploads/.gitkeep
+backend/data/runs/*
+!backend/data/runs/.gitkeep
+backend/data/vault.json
+backend/data/radar_cache.json
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+*.log

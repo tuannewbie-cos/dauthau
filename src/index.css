@@ -1,0 +1,65 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-family: 'Be Vietnam Pro', system-ui, -apple-system, sans-serif;
+    font-size: 15px;
+    line-height: 1.65;
+    color: #0F172A;
+    background-color: #F8FAFC;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Crisp custom scrollbars for split audit panes */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F1F5F9;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #CBD5E1;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #94A3B8;
+}
+
+/* Subtle scanned paper texture */
+.scan-paper-surface {
+  background-color: #FCFBF7;
+  background-image:
+    radial-gradient(rgba(15, 23, 42, 0.03) 1px, transparent 0),
+    linear-gradient(180deg, rgba(226, 232, 240, 0.25) 0%, rgba(255, 255, 255, 0) 8%, rgba(255, 255, 255, 0) 92%, rgba(226, 232, 240, 0.28) 100%);
+  background-size: 14px 14px, 100% 100%;
+}
+
+/* Smooth transition for active marker on 2-axis SVG */
+.matrix-point-transition {
+  transition: transform 650ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes subtle-ring {
+  0% {
+    r: 12;
+    opacity: 0.55;
+  }
+  100% {
+    r: 22;
+    opacity: 0;
+  }
+}
+
+.animate-matrix-ring {
+  animation: subtle-ring 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
