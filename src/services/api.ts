@@ -1,13 +1,16 @@
 import { API_BASE_URL } from '../config/api';
 import {
   AnalysisRun,
+  AutoOptimizeResult,
   BackendHealth,
   CapabilityVault,
   FinanceAssumptions,
   LlmSessionConfig,
+  PersonnelAssignmentPayload,
   RadarDeepAuditResponse,
   RadarFeedResponse,
   RadarLookupResponse,
+  RadarTenderReport,
   RunSummary,
   VaultExcelImportPreview,
 } from '../types/bid';
@@ -91,17 +94,30 @@ export async function testLlmConnection(
 // ------------------------------------------------------------------
 // NATIONAL PROCUREMENT RADAR API
 // ------------------------------------------------------------------
-export async function fetchRadarTenders(params?: {
+export interface RadarQueryParams {
+  page?: number;
+  pageSize?: number;
   q?: string;
   sector?: string;
+  verdict?: string;
+  flagFilter?: 'all' | 'red_flags' | 'yellow_flags' | 'no_red_flags';
+  sortBy?: 'score_desc' | 'closing_asc' | 'price_desc' | 'newest';
+  matchCompanySector?: boolean;
   minPriceTy?: number | null;
   maxPriceTy?: number | null;
   status?: string;
-  scoreFilter?: 'all' | 'go' | 'red_flags' | 'consortium';
-}): Promise<RadarFeedResponse> {
+}
+
+export async function fetchRadarTenders(params?: RadarQueryParams): Promise<RadarFeedResponse> {
   const usp = new URLSearchParams();
+  if (params?.page && params.page > 0) usp.set('page', String(params.page));
+  if (params?.pageSize && params.pageSize > 0) usp.set('page_size', String(params.pageSize));
   if (params?.q?.trim()) usp.set('q', params.q.trim());
-  if (params?.sector?.trim()) usp.set('sector', params.sector.trim());
+  if (params?.sector?.trim() && params.sector !== 'all') usp.set('sector', params.sector.trim());
+  if (params?.verdict?.trim() && params.verdict !== 'all') usp.set('verdict', params.verdict.trim());
+  if (params?.flagFilter && params.flagFilter !== 'all') usp.set('flag_filter', params.flagFilter);
+  if (params?.sortBy) usp.set('sort_by', params.sortBy);
+  if (params?.matchCompanySector) usp.set('match_company_sector', 'true');
   if (params?.minPriceTy !== undefined && params?.minPriceTy !== null && params.minPriceTy > 0) {
     usp.set('min_price_ty', String(params.minPriceTy));
   }
@@ -109,9 +125,6 @@ export async function fetchRadarTenders(params?: {
     usp.set('max_price_ty', String(params.maxPriceTy));
   }
   if (params?.status?.trim()) usp.set('status', params.status.trim());
-  if (params?.scoreFilter && params.scoreFilter !== 'all') {
-    usp.set('score_filter', params.scoreFilter);
-  }
   const qs = usp.toString();
   const res = await fetch(`${API_BASE_URL}/api/radar/tenders${qs ? `?${qs}` : ''}`);
   return handleResponse<RadarFeedResponse>(res);
@@ -120,15 +133,71 @@ export async function fetchRadarTenders(params?: {
 export async function syncRadarNowApi(params?: {
   keyword?: string;
   sector?: string;
+  maxPages?: number;
+  pageSize?: number;
 }): Promise<RadarFeedResponse> {
   const usp = new URLSearchParams();
   if (params?.keyword?.trim()) usp.set('keyword', params.keyword.trim());
-  if (params?.sector?.trim()) usp.set('sector', params.sector.trim());
+  if (params?.sector?.trim() && params.sector !== 'all') usp.set('sector', params.sector.trim());
+  if (params?.maxPages) usp.set('max_pages', String(params.maxPages));
+  if (params?.pageSize) usp.set('page_size', String(params.pageSize));
   const qs = usp.toString();
   const res = await fetch(`${API_BASE_URL}/api/radar/sync${qs ? `?${qs}` : ''}`, {
     method: 'POST',
   });
   return handleResponse<RadarFeedResponse>(res);
+}
+
+export async function fetchRadarTenderReportApi(bidCode: string): Promise<RadarTenderReport> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/radar/tenders/${encodeURIComponent(bidCode)}/report`
+  );
+  return handleResponse<RadarTenderReport>(res);
+}
+
+export async function simulateRadarTenderReportApi(
+  bidCode: string,
+  assumptions: FinanceAssumptions
+): Promise<RadarTenderReport> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/radar/tenders/${encodeURIComponent(bidCode)}/simulate`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(assumptions),
+    }
+  );
+  return handleResponse<RadarTenderReport>(res);
+}
+
+export async function autoOptimizeRadarTenderApi(
+  bidCode: string,
+  assumptions?: FinanceAssumptions
+): Promise<AutoOptimizeResult> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/radar/tenders/${encodeURIComponent(bidCode)}/auto-optimize`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: assumptions ? JSON.stringify(assumptions) : undefined,
+    }
+  );
+  return handleResponse<AutoOptimizeResult>(res);
+}
+
+export async function patchPersonnelAssignmentApi(
+  personId: string,
+  payload: PersonnelAssignmentPayload
+): Promise<CapabilityVault> {
+  const res = await fetch(
+    `${API_BASE_URL}/api/vault/personnel/${encodeURIComponent(personId)}/assignment`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }
+  );
+  return handleResponse<CapabilityVault>(res);
 }
 
 export async function lookupRadarTenderApi(query: string): Promise<RadarLookupResponse> {
@@ -138,6 +207,16 @@ export async function lookupRadarTenderApi(query: string): Promise<RadarLookupRe
     body: JSON.stringify({ query }),
   });
   return handleResponse<RadarLookupResponse>(res);
+}
+
+export async function importRadarFileApi(file: File): Promise<RadarFeedResponse> {
+  const form = new FormData();
+  form.append('file', file);
+  const res = await fetch(`${API_BASE_URL}/api/radar/import-file`, {
+    method: 'POST',
+    body: form,
+  });
+  return handleResponse<RadarFeedResponse>(res);
 }
 
 export async function openRadarDeepAuditApi(

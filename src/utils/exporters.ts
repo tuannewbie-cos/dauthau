@@ -4,6 +4,7 @@ import {
   CapabilityVault,
   ChecklistItem,
   ComplianceMatrixRow,
+  RadarTenderReport,
 } from '../types/bid';
 import { formatVndDots, formatVndWords } from './currency';
 
@@ -273,4 +274,149 @@ export function exportChecklistCsv(run: AnalysisRun, checklist: ChecklistItem[])
   ];
   const blob = new Blob(['\uFEFF' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8;' });
   triggerDownload(blob, `Checklist_Nop_Thau_${safeFileSlug(run)}.csv`);
+}
+
+export function exportRadarReportDoc(report: RadarTenderReport, vault: CapabilityVault) {
+  const t = report.tender;
+  const sim = report.finance_simulation;
+  const company = vault.company_name || 'DOANH NGHIỆP DỰ THẦU';
+  const today = new Date();
+  const dateLine = `ngày ${String(today.getDate()).padStart(2, '0')} tháng ${String(
+    today.getMonth() + 1
+  ).padStart(2, '0')} năm ${today.getFullYear()}`;
+
+  const criteriaRowsHtml = report.criteria_breakdown
+    .map(
+      (c) => `
+      <tr>
+        <td><strong>${escapeHtml(c.title)}</strong></td>
+        <td style="text-align:center;">${c.score}/${c.max_score}</td>
+        <td style="text-align:center;"><strong>${escapeHtml(c.status)}</strong></td>
+        <td>${escapeHtml(c.detail)}<br/><em>Công thức: ${escapeHtml(c.formula)}</em></td>
+      </tr>`
+    )
+    .join('');
+
+  const scenarioRowsHtml = sim.scenarios
+    .map(
+      (s) => `
+      <tr>
+        <td><strong>${escapeHtml(s.name)}</strong></td>
+        <td style="text-align:right;">${escapeHtml(formatVndCompact(s.revenue_vnd))}</td>
+        <td style="text-align:right;">${escapeHtml(formatVndCompact(s.net_profit_vnd))} (${s.net_margin_pct.toFixed(1)}%)</td>
+        <td style="text-align:right;">${escapeHtml(formatVndCompact(s.peak_deficit_vnd))}</td>
+        <td style="text-align:center;"><strong>${escapeHtml(s.status)}</strong></td>
+      </tr>`
+    )
+    .join('');
+
+  const flagsHtml =
+    report.red_flags.length === 0 && report.yellow_flags.length === 0
+      ? '<p>Không phát hiện Cờ Đỏ hoặc Cờ Vàng sơ bộ.</p>'
+      : [
+          ...report.red_flags.map(
+            (f) =>
+              `<p style="color:#B91C1C;"><strong>[CỜ ĐỎ] ${escapeHtml(f.short_label)}:</strong> ${escapeHtml(
+                f.detail
+              )} (<em>${escapeHtml(f.formula)}</em>)</p>`
+          ),
+          ...report.yellow_flags.map(
+            (f) =>
+              `<p style="color:#92400E;"><strong>[CỜ VÀNG] ${escapeHtml(f.short_label)}:</strong> ${escapeHtml(
+                f.detail
+              )} (<em>${escapeHtml(f.formula)}</em>)</p>`
+          ),
+        ].join('');
+
+  const availHtml =
+    report.available_personnel.length === 0
+      ? '<p>Chưa có nhân sự sẵn sàng trong Kho Năng lực.</p>'
+      : `<ul>${report.available_personnel
+          .map(
+            (p) =>
+              `<li><strong>${escapeHtml(p.full_name)}</strong> (${escapeHtml(p.role || 'Chuyên gia')}) — Lương: ${escapeHtml(
+                p.salary_vnd ? formatVndCompact(p.salary_vnd) + '/tháng' : 'Chưa nhập'
+              )} — Chứng chỉ: ${escapeHtml(p.certificate_name || '—')} (Hạn: ${escapeHtml(
+                p.expiry_date || '—'
+              )})</li>`
+          )
+          .join('')}</ul>`;
+
+  const busyHtml =
+    report.busy_or_ineligible_personnel.length === 0
+      ? '<p>Không có nhân sự trùng lịch hoặc hết hạn chứng chỉ.</p>'
+      : `<ul>${report.busy_or_ineligible_personnel
+          .map(
+            (p) =>
+              `<li><strong>${escapeHtml(p.full_name)}</strong> (${escapeHtml(p.role || 'Chuyên gia')}): ${escapeHtml(
+                p.reason
+              )}</li>`
+          )
+          .join('')}</ul>`;
+
+  const html = `
+  <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+  <head>
+    <meta charset="utf-8" />
+    <title>Báo cáo Thẩm định Gói thầu ${escapeHtml(t.bid_code)}</title>
+    <style>
+      body { font-family: "Times New Roman", serif; font-size: 12pt; line-height: 1.45; color: #111; margin: 1.8cm; }
+      h1 { font-size: 15pt; text-align: center; color: #0B1F3A; margin-bottom: 4pt; }
+      h2 { font-size: 13pt; color: #0B1F3A; border-bottom: 1px solid #CBD5E1; padding-bottom: 3pt; margin-top: 14pt; }
+      table { width: 100%; border-collapse: collapse; margin: 8pt 0; font-size: 11pt; }
+      th, td { border: 1px solid #CBD5E1; padding: 6pt; vertical-align: top; }
+      th { background: #F1F5F9; text-align: left; }
+    </style>
+  </head>
+  <body>
+    <h1>BÁO CÁO ĐÁNH GIÁ TƯƠNG THÍCH, LỢI NHUẬN & RỦI RO GÓI THẦU</h1>
+    <p style="text-align:center;"><em>Đơn vị thẩm định: ${escapeHtml(company)} • Lập ${dateLine}</em></p>
+
+    <h2>I. Thông tin Gói thầu (${escapeHtml(t.bid_code)})</h2>
+    <table>
+      <tr><th style="width:28%;">Tên gói thầu</th><td><strong>${escapeHtml(t.package_name)}</strong></td></tr>
+      <tr><th>Bên mời thầu / Chủ đầu tư</th><td>${escapeHtml(t.procuring_entity || 'Chưa rõ')}</td></tr>
+      <tr><th>Lĩnh vực / Hình thức LCNT</th><td>${escapeHtml(t.sector)} • ${escapeHtml(t.selection_method || 'Đấu thầu rộng rãi qua mạng')}</td></tr>
+      <tr><th>Giá gói thầu dự toán</th><td><strong>${escapeHtml(formatVndReadable(t.estimated_price_vnd))}</strong></td></tr>
+      <tr><th>Hợp đồng & Thời gian</th><td>${escapeHtml(t.contract_type || 'Chưa rõ')} • ${t.duration_months ? t.duration_months + ' tháng' : 'Chưa rõ'}</td></tr>
+      <tr><th>Thời điểm đóng thầu</th><td>${escapeHtml(report.countdown_label)}</td></tr>
+      <tr><th>Điểm Hợp lý & Khuyến nghị</th><td><strong>${t.suitability_score !== null ? t.suitability_score + '/100' : 'Chưa chấm điểm'} — ${escapeHtml(t.recommendation || 'Chưa xếp loại')}</strong></td></tr>
+    </table>
+
+    <h2>II. Bảng Phân tích Tương thích Năng lực (Python Rule Engine)</h2>
+    <table>
+      <tr><th>Tiêu chí</th><th style="width:12%;">Điểm số</th><th style="width:12%;">Kết quả</th><th>Diễn giải & Công thức</th></tr>
+      ${criteriaRowsHtml}
+    </table>
+
+    <h2>III. Dự báo Lợi nhuận, Dòng tiền S-Curve & Stress Test 3 Kịch bản</h2>
+    <p>
+      <strong>Giá dự thầu mô phỏng:</strong> ${escapeHtml(formatVndReadable(sim.bid_price_vnd))} (Giảm giá ${sim.assumptions.discount_pct.toFixed(1)}%)<br/>
+      <strong>Lãi ròng dự kiến (Cơ sở):</strong> ${escapeHtml(formatVndReadable(sim.net_profit_vnd))} (Biên ${sim.net_margin_pct.toFixed(1)}%)<br/>
+      <strong>Đỉnh âm dòng tiền (S-Curve):</strong> ${escapeHtml(formatVndCompact(sim.peak_cash_deficit_vnd))} (Tháng ${sim.peak_deficit_month}) • <strong>Chi phí vốn vay:</strong> ${escapeHtml(formatVndCompact(sim.financing_cost_vnd))}<br/>
+      <strong>Sàn Hòa vốn:</strong> ${escapeHtml(formatVndCompact(sim.breakeven_floor_vnd))} (${
+        sim.breakeven_floor_vnd > sim.assumptions.revenue_vnd + 1
+          ? `Không hòa vốn ở giá gói — thiếu ${escapeHtml(formatVndCompact(sim.breakeven_floor_vnd - sim.assumptions.revenue_vnd))}`
+          : `Giảm tối đa ${Math.abs(sim.max_breakeven_discount_pct).toFixed(1)}% • Ngưỡng giữ biên 8%: Giảm tối đa ${Math.abs(sim.max_target_margin_discount_pct).toFixed(1)}%`
+      })
+    </p>
+    <table>
+      <tr><th>Kịch bản</th><th>Doanh thu</th><th>Lãi/Lỗ ròng</th><th>Đỉnh âm vốn</th><th>Đánh giá</th></tr>
+      ${scenarioRowsHtml}
+    </table>
+
+    <h2>IV. Danh sách Cờ Đỏ & Cờ Vàng Rủi ro</h2>
+    ${flagsHtml}
+
+    <h2>V. Phân bổ Nhân sự Khả dụng tại ngày đóng thầu (${escapeHtml(t.closing_date || 'Chưa rõ')})</h2>
+    <p><strong>1. Nhân sự Sẵn sàng (${report.available_personnel.length}):</strong></p>
+    ${availHtml}
+    <p><strong>2. Nhân sự Đang bận dự án khác / Hết hạn chứng chỉ (${report.busy_or_ineligible_personnel.length}):</strong></p>
+    ${busyHtml}
+  </body>
+  </html>`;
+
+  const blob = new Blob(['\uFEFF', html], { type: 'application/msword;charset=utf-8' });
+  const slug = t.bid_code.replace(/[^a-zA-Z0-9_-]/g, '_');
+  triggerDownload(blob, `Bao_Cao_Tham_Dinh_${slug}.doc`);
 }

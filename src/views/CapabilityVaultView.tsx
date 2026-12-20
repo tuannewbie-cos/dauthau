@@ -19,6 +19,17 @@ import { VaultExcelImportModal } from '../components/VaultExcelImportModal';
 
 type VaultTab = 'company' | 'engineers' | 'financials' | 'contracts';
 
+const CORE_SECTOR_OPTIONS = [
+  'CNTT & Phần mềm',
+  'Chuyển đổi số',
+  'Viễn thông & Hạ tầng mạng',
+  'Thiết bị mạng',
+  'Thiết bị Y tế',
+  'Xây lắp',
+  'Tư vấn',
+  'Cảnh quan & Chiếu sáng',
+] as const;
+
 export const CapabilityVaultView: React.FC = () => {
   const { vault, saveVaultChanges, loadEditableTestVault, resetVaultEmpty } = useBidGuard();
   const [draft, setDraft] = useState<CapabilityVault>(vault);
@@ -26,6 +37,7 @@ export const CapabilityVaultView: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [isExcelModalOpen, setExcelModalOpen] = useState(false);
+  const [customSectorInput, setCustomSectorInput] = useState('');
 
   useEffect(() => {
     setDraft(vault);
@@ -238,6 +250,109 @@ export const CapabilityVaultView: React.FC = () => {
                 placeholder="0"
                 ariaLabel="Hạn mức tín dụng khả dụng"
               />
+            </div>
+
+            <div className="md:col-span-2">
+              <label className="block text-[14px] font-medium text-[#0F172A] mb-1.5">
+                Lĩnh vực kinh doanh cốt lõi (dùng để tự động chấm độ phù hợp ngành trên Radar)
+              </label>
+              <div className="flex flex-wrap gap-2 mb-2.5">
+                {CORE_SECTOR_OPTIONS.map((sec) => {
+                  const selected = (draft.business_sectors || []).includes(sec);
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => {
+                        const cur = draft.business_sectors || [];
+                        const next = selected
+                          ? cur.filter((x) => x !== sec)
+                          : [...cur, sec];
+                        setDraft({ ...draft, business_sectors: next });
+                      }}
+                      className={`px-3 py-1.5 rounded-full text-[13px] font-medium border transition-colors ${
+                        selected
+                          ? 'bg-[#0B1F3A] text-[#FFFFFF] border-[#0B1F3A]'
+                          : 'bg-[#F8FAFC] text-[#334155] border-[#CBD5E1] hover:bg-[#F1F5F9]'
+                      }`}
+                    >
+                      {selected ? '✓ ' : '+ '}
+                      {sec}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {(draft.business_sectors || []).some(
+                (s) => !(CORE_SECTOR_OPTIONS as readonly string[]).includes(s)
+              ) && (
+                <div className="flex flex-wrap gap-1.5 mb-2.5">
+                  {(draft.business_sectors || [])
+                    .filter((s) => !(CORE_SECTOR_OPTIONS as readonly string[]).includes(s))
+                    .map((custom) => (
+                      <span
+                        key={custom}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#EFF6FF] border border-[#BFDBFE] text-[#1D4ED8] text-[12.5px] font-medium"
+                      >
+                        <span>{custom}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setDraft({
+                              ...draft,
+                              business_sectors: (draft.business_sectors || []).filter(
+                                (x) => x !== custom
+                              ),
+                            })
+                          }
+                          className="hover:text-[#B91C1C] font-bold"
+                          aria-label={`Xóa lĩnh vực ${custom}`}
+                        >
+                          ×
+                        </button>
+                      </span>
+                    ))}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2">
+                <input
+                  type="text"
+                  value={customSectorInput}
+                  onChange={(e) => setCustomSectorInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const val = customSectorInput.trim();
+                      if (val && !(draft.business_sectors || []).includes(val)) {
+                        setDraft({
+                          ...draft,
+                          business_sectors: [...(draft.business_sectors || []), val],
+                        });
+                      }
+                      setCustomSectorInput('');
+                    }
+                  }}
+                  placeholder="Thêm từ khóa lĩnh vực riêng (VD: Dược phẩm, Thiết bị giáo dục...) rồi bấm Thêm"
+                  className="flex-1 h-10 px-3.5 rounded-md border border-[#CBD5E1] text-[13.5px] focus:outline-none focus:border-[#0B1F3A]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const val = customSectorInput.trim();
+                    if (val && !(draft.business_sectors || []).includes(val)) {
+                      setDraft({
+                        ...draft,
+                        business_sectors: [...(draft.business_sectors || []), val],
+                      });
+                    }
+                    setCustomSectorInput('');
+                  }}
+                  className="h-10 px-3.5 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[13.5px] font-semibold text-[#0B1F3A] whitespace-nowrap"
+                >
+                  + Thêm ngành
+                </button>
+              </div>
             </div>
 
             <div className="md:col-span-2">

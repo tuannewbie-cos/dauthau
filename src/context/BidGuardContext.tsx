@@ -8,6 +8,7 @@ import {
   FinanceAssumptions,
   LlmSessionConfig,
   NavView,
+  PersonnelAssignmentPayload,
   QuadrantCode,
   RadarDeepAuditResponse,
   RadarFeedResponse,
@@ -17,6 +18,7 @@ import {
 import {
   API_BASE_URL,
   ApiError,
+  RadarQueryParams,
   analyzeRealDocuments,
   clearVaultApi,
   deleteRunApi,
@@ -27,6 +29,7 @@ import {
   fetchVault,
   lookupRadarTenderApi,
   openRadarDeepAuditApi,
+  patchPersonnelAssignmentApi,
   patchRunApi,
   seedEditableTestVault,
   simulateRunFinanceApi,
@@ -113,19 +116,30 @@ interface BidGuardContextValue {
   setPinModalOpen: (open: boolean) => void;
   verifyAndSavePin: (pin: string) => Promise<void>;
 
-  // National Procurement Radar
+  // National Procurement Radar (paginated + live filterable)
   radarFeed: RadarFeedResponse | null;
+  radarQuery: RadarQueryParams;
   isRadarLoading: boolean;
   isRadarSyncing: boolean;
-  refreshRadar: () => Promise<RadarFeedResponse | null>;
-  syncRadarNow: (params?: { keyword?: string; sector?: string }) => Promise<RadarFeedResponse>;
+  refreshRadar: (overrideParams?: RadarQueryParams) => Promise<RadarFeedResponse | null>;
+  syncRadarNow: (params?: {
+    keyword?: string;
+    sector?: string;
+    maxPages?: number;
+    pageSize?: number;
+  }) => Promise<RadarFeedResponse>;
   lookupRadarTender: (query: string) => Promise<RadarLookupResponse>;
   openRadarDeepAudit: (bidCode: string) => Promise<RadarDeepAuditResponse>;
 
-  // Vault
+  // Vault & Personnel Assignment
   vault: CapabilityVault;
+  busyPersonnelCount: number;
   isVaultLoading: boolean;
   saveVaultChanges: (next: CapabilityVault) => Promise<void>;
+  updatePersonnelAssignment: (
+    personId: string,
+    payload: PersonnelAssignmentPayload
+  ) => Promise<CapabilityVault>;
   loadEditableTestVault: () => Promise<void>;
   resetVaultEmpty: () => Promise<void>;
 
@@ -186,6 +200,15 @@ export const BidGuardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [isPinModalOpen, setPinModalOpen] = useState<boolean>(false);
 
   const [radarFeed, setRadarFeed] = useState<RadarFeedResponse | null>(null);
+  const [radarQuery, setRadarQuery] = useState<RadarQueryParams>({
+    page: 1,
+    pageSize: 15,
+    sortBy: 'score_desc',
+    sector: 'all',
+    verdict: 'all',
+    flagFilter: 'all',
+    q: '',
+  });
   const [isRadarLoading, setIsRadarLoading] = useState<boolean>(true);
   const [isRadarSyncing, setIsRadarSyncing] = useState<boolean>(false);
 
@@ -233,31 +256,47 @@ export const BidGuardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return list;
   }, []);
 
-  const refreshRadar = useCallback(async (): Promise<RadarFeedResponse | null> => {
-    setIsRadarLoading(true);
-    try {
-      const feed = await fetchRadarTenders();
-      setRadarFeed(feed);
-      return feed;
-    } catch {
-      return null;
-    } finally {
-      setIsRadarLoading(false);
-    }
-  }, []);
+  const refreshRadar = useCallback(
+    async (overrideParams?: RadarQueryParams): Promise<RadarFeedResponse | null> => {
+      const nextParams = overrideParams ? { ...radarQuery, ...overrideParams } : radarQuery;
+      if (overrideParams) {
+        setRadarQuery(nextParams);
+      }
+      setIsRadarLoading(true);
+      try {
+        const feed = await fetchRadarTenders(nextParams);
+        setRadarFeed(feed);
+        return feed;
+      } catch {
+        return null;
+      } finally {
+        setIsRadarLoading(false);
+      }
+    },
+    [radarQuery]
+  );
 
   const syncRadarNow = useCallback(
-    async (params?: { keyword?: string; sector?: string }): Promise<RadarFeedResponse> => {
+    async (params?: {
+      keyword?: string;
+      sector?: string;
+      maxPages?: number;
+      pageSize?: number;
+    }): Promise<RadarFeedResponse> => {
       setIsRadarSyncing(true);
       try {
-        const feed = await syncRadarNowApi(params);
+        const feed = await syncRadarNowApi({
+          ...params,
+          pageSize: params?.pageSize ?? radarQuery.pageSize ?? 15,
+        });
+        setRadarQuery((prev) => ({ ...prev, page: 1 }));
         setRadarFeed(feed);
         return feed;
       } finally {
         setIsRadarSyncing(false);
       }
     },
-    []
+    [radarQuery.pageSize]
   );
 
   const lookupRadarTender = useCallback(async (query: string): Promise<RadarLookupResponse> => {
@@ -397,6 +436,20 @@ export const BidGuardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     await Promise.all(tasks);
   }, [activeRun, refreshRadar]);
+
+  const updatePersonnelAssignment = useCallback(
+    async (personId: string, payload: PersonnelAssignmentPayload): Promise<CapabilityVault> => {
+      const saved = await patchPersonnelAssignmentApi(personId, payload);
+      setVault(saved);
+      const tasks: Promise<unknown>[] = [refreshRadar()];
+      if (activeRun) {
+        tasks.push(fetchRunById(activeRun.run_id).then((refreshed) => setActiveRun(refreshed)));
+      }
+      await Promise.all(tasks);
+      return saved;
+    },
+    [activeRun, refreshRadar]
+  );
 
   const loadEditableTestVault = useCallback(async () => {
     const seeded = await seedEditableTestVault();
@@ -715,6 +768,20 @@ export const BidGuardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
   }, [activeRun]);
 
+  const busyPersonnelCount = useMemo(() => {
+    const seen = new Set<string>();
+    let count = 0;
+    for (const eng of vault.engineers) {
+      const key = (eng.full_name || eng.id).trim().toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (eng.availability_status === 'busy' || eng.availability_status === 'freeing_soon') {
+        count += 1;
+      }
+    }
+    return count;
+  }, [vault.engineers]);
+
   const isLlmReady = Boolean(
     llmConfig.apiKey.trim() ||
       backendHealth?.server_llm_configured ||
@@ -747,6 +814,7 @@ export const BidGuardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         setPinModalOpen,
         verifyAndSavePin,
         radarFeed,
+        radarQuery,
         isRadarLoading,
         isRadarSyncing,
         refreshRadar,
@@ -754,8 +822,10 @@ export const BidGuardProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         lookupRadarTender,
         openRadarDeepAudit,
         vault,
+        busyPersonnelCount,
         isVaultLoading,
         saveVaultChanges,
+        updatePersonnelAssignment,
         loadEditableTestVault,
         resetVaultEmpty,
         runSummaries,

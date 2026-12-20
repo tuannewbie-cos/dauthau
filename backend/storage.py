@@ -3,13 +3,14 @@ from __future__ import annotations
 import json
 import os
 import re
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from typing import List, Optional, Tuple
 
 from .models import (
     AnalysisRun,
     CapabilityVault,
+    PersonnelAssignmentPatch,
     RunSummary,
     VaultEngineer,
     VaultFinancialYear,
@@ -79,13 +80,48 @@ def mask_pii(text: str) -> Tuple[str, int]:
     return masked, count
 
 
+def compute_engineer_availability(eng: VaultEngineer, today_dt: Optional[date] = None) -> str:
+    """Deterministic status: 'busy' | 'freeing_soon' (<=30 days) | 'available'."""
+    today = today_dt or date.today()
+    busy_until_raw = (eng.busy_until or "").strip()
+    cur_proj = (eng.current_project or "").strip()
+    busy_dt: Optional[date] = None
+    if busy_until_raw:
+        m = re.search(r"(\d{4})-(\d{1,2})-(\d{1,2})", busy_until_raw)
+        if m:
+            try:
+                busy_dt = date(int(m.group(1)), int(m.group(2)), int(m.group(3)))
+            except ValueError:
+                busy_dt = None
+
+    if busy_dt is not None:
+        days_left = (busy_dt - today).days
+        if days_left < 0:
+            return "available"
+        if days_left <= 30:
+            return "freeing_soon"
+        return "busy"
+    if cur_proj:
+        return "busy"
+    return "available"
+
+
+def _enrich_vault_availability(vault: CapabilityVault) -> CapabilityVault:
+    for eng in vault.engineers:
+        eng.availability_status = compute_engineer_availability(eng)  # type: ignore[assignment]
+    # Provide clean default IT sectors for legacy sample profile on read without mutating disk
+    if not vault.business_sectors and vault.is_sample_profile:
+        vault.business_sectors = ["CNTT & Phần mềm", "Chuyển đổi số", "Thiết bị mạng"]
+    return vault
+
+
 def load_vault() -> CapabilityVault:
     ensure_data_dirs()
     if not VAULT_PATH.exists():
         return CapabilityVault()
     try:
         raw = json.loads(VAULT_PATH.read_text(encoding="utf-8"))
-        return CapabilityVault.model_validate(raw)
+        return _enrich_vault_availability(CapabilityVault.model_validate(raw))
     except Exception:
         return CapabilityVault()
 
@@ -93,11 +129,43 @@ def load_vault() -> CapabilityVault:
 def save_vault(vault: CapabilityVault) -> CapabilityVault:
     ensure_data_dirs()
     vault.updated_at = now_iso()
+    _enrich_vault_availability(vault)
     VAULT_PATH.write_text(
         vault.model_dump_json(indent=2),
         encoding="utf-8",
     )
     return vault
+
+
+def update_personnel_assignment(
+    person_id: str, patch: PersonnelAssignmentPatch
+) -> Optional[CapabilityVault]:
+    vault = load_vault()
+    target = next((e for e in vault.engineers if e.id == person_id), None)
+    if target is None:
+        return None
+
+    target_name_key = (target.full_name or "").strip().lower()
+    for eng in vault.engineers:
+        if eng.id == person_id or (
+            target_name_key and (eng.full_name or "").strip().lower() == target_name_key
+        ):
+            if patch.release_to_available:
+                eng.current_project = ""
+                eng.project_code = ""
+                eng.busy_from = None
+                eng.busy_until = None
+                eng.allocation_pct = 0
+                eng.notes = ""
+            else:
+                eng.current_project = (patch.current_project or "").strip()
+                eng.project_code = (patch.project_code or "").strip()
+                eng.busy_from = (patch.busy_from or "").strip() or None
+                eng.busy_until = (patch.busy_until or "").strip() or None
+                eng.allocation_pct = max(0, min(100, int(patch.allocation_pct)))
+                eng.notes = (patch.notes or "").strip()
+
+    return save_vault(vault)
 
 
 def clear_vault() -> CapabilityVault:
@@ -114,6 +182,7 @@ def create_editable_test_vault() -> CapabilityVault:
         tax_code="0106829104",
         credit_limit_vnd=35_000_000_000,
         iso_certifications="Chứng nhận Hệ thống Quản lý Chất lượng & Bảo mật (Mẫu test)",
+        business_sectors=["CNTT & Phần mềm", "Chuyển đổi số", "Thiết bị mạng"],
         is_sample_profile=True,
         updated_at=now_iso(),
         engineers=[

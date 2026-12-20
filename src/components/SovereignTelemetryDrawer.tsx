@@ -70,7 +70,7 @@ export const SovereignTelemetryDrawer: React.FC = () => {
                 <span>Đổi kết nối</span>
               </button>
             </div>
-            <div className="font-mono text-[13px] text-[#475569] mt-1.5 break-all">
+            <div className="font-mono text-[13px] text-[#475569] mt-1.5 whitespace-pre-wrap break-words">
               {tel?.endpoint_url || effectiveEndpointUrl}
             </div>
             <div className="mt-3 flex flex-wrap gap-2 font-mono text-[12.5px] text-[#334155]">

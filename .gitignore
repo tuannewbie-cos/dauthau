@@ -24,6 +24,7 @@ backend/data/runs/*
 !backend/data/runs/.gitkeep
 backend/data/vault.json
 backend/data/radar_cache.json
+backend/data/usage_quota.json
 
 # OS & Editor files
 .DS_Store

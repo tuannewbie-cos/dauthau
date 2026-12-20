@@ -94,7 +94,19 @@ export const TopHeader: React.FC = () => {
           </button>
         )}
 
-        {!isLlmReady && (
+        {isLlmReady ? (
+          <button
+            type="button"
+            onClick={() => setLlmModalOpen(true)}
+            title="Kết nối AI: Sẵn sàng (bấm để xem hoặc đổi cấu hình)"
+            aria-label="Kết nối AI: Sẵn sàng"
+            className="h-10 inline-flex items-center gap-2 px-3 rounded-md border border-[#99F6E4] bg-[#F0FDFA] hover:bg-[#CCFBF1] text-[#0F766E] text-[13px] font-semibold transition-colors whitespace-nowrap"
+          >
+            <span className="w-2 h-2 rounded-full bg-[#10B981] shrink-0" />
+            <Settings className="w-4 h-4 text-[#0F766E] shrink-0" strokeWidth={1.7} />
+            <span className="hidden lg:inline">Kết nối AI: Sẵn sàng</span>
+          </button>
+        ) : (
           <button
             type="button"
             onClick={() => setLlmModalOpen(true)}

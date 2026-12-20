@@ -73,14 +73,32 @@ PERSONNEL_SYNONYMS: Dict[str, Tuple[str, ...]] = {
         "net",
     ),
     "certificate_name": (
-        "chung chi",
-        "bang cap",
         "ten chung chi",
+        "chung chi chuyen mon",
+        "chung chi hanh nghe",
+        "chung chi",
         "chung nhan",
-        "trinh do",
+        "certificate name",
         "certificate",
         "certification",
         "cert",
+    ),
+    "degree": (
+        "trinh do chuyen mon",
+        "trinh do hoc van",
+        "trinh do",
+        "hoc van",
+        "bang cap",
+        "degree",
+        "education",
+    ),
+    "cert_status": (
+        "tinh trang chung chi",
+        "trang thai chung chi",
+        "tinh trang cc",
+        "trang thai cc",
+        "cert status",
+        "certificate status",
     ),
     "expiry_date": (
         "han chung chi",
@@ -114,17 +132,51 @@ PERSONNEL_SYNONYMS: Dict[str, Tuple[str, ...]] = {
         "cert code",
     ),
     "current_project": (
+        "du an dang thuc hien",
         "du an dang huy dong",
         "du an dang lam",
         "du an hien tai",
         "hien dang lam",
+        "du an",
         "current project",
+        "project",
+    ),
+    "project_code": (
+        "ma du an",
+        "ma goi thau",
+        "project code",
+    ),
+    "busy_from": (
+        "tu ngay",
+        "ngay bat dau",
+        "bat dau du an",
+        "busy from",
+        "start date",
     ),
     "busy_until": (
         "ban den ngay",
+        "ngay ket thuc",
+        "ket thuc du an",
         "het ban",
         "den ngay",
         "busy until",
+        "end date",
+    ),
+    "allocation_pct": (
+        "ty le phan bo",
+        "phan bo",
+        "allocation",
+    ),
+    "availability_status": (
+        "trang thai nhan su",
+        "trang thai",
+        "tinh trang",
+        "status",
+    ),
+    "notes": (
+        "ghi chu vai tro",
+        "ghi chu",
+        "notes",
     ),
 }
 
@@ -171,13 +223,112 @@ COMPANY_KEYS: Dict[str, Tuple[str, ...]] = {
     "tax_code": ("ma so thue", "mst", "tax code"),
     "credit_limit_vnd": ("han muc tin dung", "han muc", "credit limit"),
     "iso_certifications": ("chung nhan", "tieu chuan", "iso", "certifications"),
+    "business_sectors": (
+        "linh vuc kinh doanh cot loi",
+        "linh vuc kinh doanh",
+        "linh vuc hoat dong",
+        "nganh nghe kinh doanh",
+        "nganh nghe cot loi",
+        "business sectors",
+        "core sectors",
+    ),
 }
+
+DASHBOARD_SHEET_TOKENS = (
+    "dashboard",
+    "tong quan",
+    "tong_quan",
+    "overview",
+    "summary",
+    "bieu do",
+    "bieu_do",
+    "chart",
+    "bao cao",
+    "bao_cao",
+)
+
+SUMMARY_NAME_EXACT = {
+    "tong",
+    "tong cong",
+    "cong",
+    "total",
+    "binh quan",
+    "trung binh",
+    "khoi / phong ban",
+    "khoi/phong ban",
+    "phong ban",
+    "du an dang thuc hien",
+    "stt",
+    "ho va ten",
+    "ho ten",
+}
+
+SUMMARY_NAME_PREFIXES = (
+    "tong ",
+    "tong cong",
+    "binh quan",
+    "khoi /",
+    "khoi/",
+    "phong ban",
+    "du an dang thuc hien",
+    "bang tong hop",
+)
+
+
+def _is_dashboard_sheet_name(sheet_name: str) -> bool:
+    norm = norm_vn(sheet_name).replace("_", " ").replace("-", " ")
+    return any(tok.replace("_", " ") in norm for tok in DASHBOARD_SHEET_TOKENS)
+
+
+def _is_summary_or_header_label(raw_text: str) -> bool:
+    n = norm_vn(raw_text)
+    if not n:
+        return True
+    if n in SUMMARY_NAME_EXACT:
+        return True
+    if any(n.startswith(p) for p in SUMMARY_NAME_PREFIXES):
+        return True
+    if re.match(r"^(tong|tong cong|cong|total|binh quan)\b", n):
+        return True
+    return False
+
+
+def _parse_salary_vnd(val: object, header_norm: str = "") -> Optional[float]:
+    """Strict salary parser: reject percentage strings (e.g. '15%') and tiny counts (< 1,000,000 without unit)."""
+    if val is None or isinstance(val, bool):
+        return None
+    raw_str = str(val).strip()
+    if not raw_str or "%" in raw_str:
+        return None
+    low = norm_vn(raw_str)
+    has_unit = bool(
+        re.search(r"\b(ty|ti|trieu|tr|nghin|ngan|k)\b", low)
+        or re.search(r"\d\s*(tr|ty|k)\b", low)
+    )
+    parsed = parse_vn_currency(val)
+    if parsed is None:
+        return None
+    # Support column headers explicitly denominated in millions (e.g., "Mức lương (triệu/tháng)")
+    header_in_millions = bool(
+        header_norm
+        and re.search(r"\b(trieu|tr)\b|\(tr", header_norm)
+        and "vnd" not in header_norm
+    )
+    if not has_unit and header_in_millions and 1 <= parsed < 10_000:
+        return round(parsed * 1_000_000)
+    # Ignore counts/percentages like 15 or 100 unless explicitly suffixed with triệu/tr/tỷ
+    if parsed < 1_000_000 and not has_unit:
+        return None
+    return parsed
+
 
 FIELD_LABELS_VI: Dict[str, str] = {
     "full_name": "Họ và tên",
     "role": "Vị trí / Chức danh",
     "salary_vnd": "Mức lương (VNĐ/tháng)",
     "certificate_name": "Chứng chỉ",
+    "degree": "Trình độ (tham khảo)",
+    "cert_status": "Tình trạng chứng chỉ",
     "expiry_date": "Ngày hết hạn",
     "issue_date": "Ngày cấp",
     "experience_years": "Năm kinh nghiệm",
@@ -195,8 +346,18 @@ FIELD_LABELS_VI: Dict[str, str] = {
     "domain": "Lĩnh vực",
     "certificate_status": "Trạng thái hợp đồng",
     "remaining_value_vnd": "Giá trị còn lại (HĐ đang làm)",
-    "current_project": "Dự án đang huy động",
+    "current_project": "Dự án đang đảm nhận",
+    "project_code": "Mã dự án",
+    "busy_from": "Bắt đầu dự án",
     "busy_until": "Bận đến ngày",
+    "allocation_pct": "Tỷ lệ phân bổ (%)",
+    "availability_status": "Trạng thái",
+    "notes": "Ghi chú vai trò",
+    "company_name": "Tên doanh nghiệp",
+    "tax_code": "Mã số thuế",
+    "credit_limit_vnd": "Hạn mức tín dụng",
+    "iso_certifications": "Chứng nhận tiêu chuẩn",
+    "business_sectors": "Lĩnh vực kinh doanh cốt lõi",
 }
 
 
@@ -324,14 +485,23 @@ def parse_vn_date(val: object) -> Tuple[str, Optional[str]]:
 def _match_header_field(cell_norm: str, synonym_map: Dict[str, Tuple[str, ...]]) -> Optional[str]:
     if not cell_norm or len(cell_norm) > 65:
         return None
-    # Exact match first
+    # 1. Exact match first (always wins over substring match)
     for field, syns in synonym_map.items():
         if cell_norm in syns:
             return field
-    # Substring match (prefer longer synonym matches first)
+    # 2. Substring match (prefer longer synonym matches first)
     best_field: Optional[str] = None
     best_len = 0
     for field, syns in synonym_map.items():
+        # Never match headcount columns (e.g. "so nhan su", "so luong nhan su") as full_name!
+        if field == "full_name" and any(k in cell_norm for k in ("so luong", "so nhan", "tong so", "sl ")):
+            continue
+        # Never match status columns (e.g. "tinh trang chung chi") as certificate_name!
+        if field == "certificate_name" and ("tinh trang" in cell_norm or "trang thai" in cell_norm):
+            continue
+        # Never match percentage / headcount columns as salary_vnd!
+        if field == "salary_vnd" and ("ty le" in cell_norm or "%" in cell_norm or "so luong" in cell_norm):
+            continue
         for syn in syns:
             if len(syn) >= 3 and syn in cell_norm and len(syn) > best_len:
                 best_field = field
@@ -342,14 +512,37 @@ def _match_header_field(cell_norm: str, synonym_map: Dict[str, Tuple[str, ...]])
 def _score_row_against(
     row: List[object], synonym_map: Dict[str, Tuple[str, ...]]
 ) -> Dict[str, int]:
+    """
+    Two-pass column mapping:
+    Pass 1 assigns EXACT header matches first so 'Chứng chỉ' / 'Tên chứng chỉ' always beats
+    any earlier substring-matching column. Pass 2 fills remaining fields via best substring match.
+    """
     mapping: Dict[str, int] = {}
+    used_cols: set[int] = set()
+
+    # Pass 1: Exact matches
     for col_idx, cell in enumerate(row):
+        cn = norm_vn(cell)
+        if not cn or len(cn) > 65:
+            continue
+        for field, syns in synonym_map.items():
+            if field not in mapping and cn in syns:
+                mapping[field] = col_idx
+                used_cols.add(col_idx)
+                break
+
+    # Pass 2: Substring matches for unmapped fields
+    for col_idx, cell in enumerate(row):
+        if col_idx in used_cols:
+            continue
         cn = norm_vn(cell)
         if not cn:
             continue
         field = _match_header_field(cn, synonym_map)
         if field and field not in mapping:
             mapping[field] = col_idx
+            used_cols.add(col_idx)
+
     return mapping
 
 
@@ -505,22 +698,38 @@ def _extract_matrix_csv(file_bytes: bytes) -> List[List[object]]:
 
 
 def _detect_company_kv_sheet(matrix: List[List[object]]) -> Optional[Dict[str, Any]]:
-    """Detect a 2-column key-value Company Info sheet."""
+    """Detect a 2-column (Key|Value) or 3-column (STT|Key|Value) Company Info sheet."""
     found: Dict[str, Any] = {}
-    for row in matrix[:30]:
+    for row in matrix[:35]:
         non_empty = [c for c in row if c is not None and str(c).strip() != ""]
         if len(non_empty) < 2:
             continue
-        key_norm = norm_vn(non_empty[0])
-        val = non_empty[1]
-        for field, syns in COMPANY_KEYS.items():
-            if any(syn in key_norm for syn in syns) and field not in found:
-                if field == "credit_limit_vnd":
-                    parsed_num = parse_vn_currency(val)
-                    if parsed_num is not None:
-                        found[field] = parsed_num
-                else:
-                    found[field] = str(val).strip()
+        # Support both [Key, Value] and [STT, Key, Value]
+        pairs: List[Tuple[object, object]] = [(non_empty[0], non_empty[1])]
+        if len(non_empty) >= 3:
+            pairs.append((non_empty[1], non_empty[2]))
+        for k_raw, val in pairs:
+            key_norm = norm_vn(k_raw)
+            if not key_norm or len(key_norm) > 80:
+                continue
+            for field, syns in COMPANY_KEYS.items():
+                if any(syn in key_norm for syn in syns) and field not in found:
+                    if field == "credit_limit_vnd":
+                        parsed_num = parse_vn_currency(val)
+                        if parsed_num is not None:
+                            found[field] = parsed_num
+                    elif field == "business_sectors":
+                        raw_sec = str(val).strip()
+                        if raw_sec:
+                            sec_list = [
+                                s.strip()
+                                for s in re.split(r"[,;\n/|]+", raw_sec)
+                                if s.strip()
+                            ]
+                            if sec_list:
+                                found[field] = sec_list
+                    else:
+                        found[field] = str(val).strip()
     return found if len(found) >= 2 else None
 
 
@@ -538,6 +747,9 @@ def parse_vault_spreadsheets(
     personnel_out: List[VaultEngineer] = []
     financials_out: List[VaultFinancialYear] = []
     contracts_out: List[VaultSimilarContract] = []
+
+    # Pass 1: Collect & classify all candidate sheets across uploaded files
+    classified_sheets: List[Dict[str, Any]] = []
 
     for filename, content in files:
         lower = filename.lower()
@@ -561,6 +773,10 @@ def parse_vault_spreadsheets(
             if not matrix:
                 continue
 
+            # Strictly skip Dashboard / Summary / Overview / Chart sheets
+            if _is_dashboard_sheet_name(sheet_name):
+                continue
+
             # Check key-value Company Info sheet first
             kv = _detect_company_kv_sheet(matrix)
             if kv:
@@ -574,7 +790,11 @@ def parse_vault_spreadsheets(
                         "header_row": 1,
                         "row_count": len(kv),
                         "column_mappings": [
-                            {"source_column": k, "target_field": k, "target_label": k}
+                            {
+                                "source_column": FIELD_LABELS_VI.get(k, k),
+                                "target_field": k,
+                                "target_label": FIELD_LABELS_VI.get(k, k),
+                            }
                             for k in kv.keys()
                         ],
                     }
@@ -594,8 +814,25 @@ def parse_vault_spreadsheets(
                 row = matrix[r_idx]
                 for stype, smap in schemas:
                     found_map = _score_row_against(row, smap)
+                    if stype == "personnel":
+                        # Must have explicit full_name AND at least one core personnel attribute
+                        if "full_name" not in found_map:
+                            continue
+                        core_hits = [
+                            k
+                            for k in (
+                                "role",
+                                "salary_vnd",
+                                "certificate_name",
+                                "expiry_date",
+                                "experience_years",
+                                "current_project",
+                            )
+                            if k in found_map
+                        ]
+                        if not core_hits:
+                            continue
                     score = len(found_map)
-                    # Require at least 2 recognizable columns (or 1 strong anchor like full_name/revenue/project_name + another)
                     if score >= 2:
                         if best_choice is None or score > best_choice[3]:
                             best_choice = (stype, r_idx, found_map, score)
@@ -603,7 +840,6 @@ def parse_vault_spreadsheets(
             # Optional privacy-preserving LLM header-only fallback if deterministic mapper didn't find >=2 cols
             used_llm_fallback = False
             if best_choice is None:
-                # Pick first dense text row in top 10 rows as candidate header
                 cand_idx = next(
                     (
                         i
@@ -629,197 +865,270 @@ def parse_vault_spreadsheets(
                 continue
 
             sheet_type, header_idx, col_map, _ = best_choice
-            header_row = matrix[header_idx]
-            data_rows = matrix[header_idx + 1 :]
-
-            # Report any unmapped non-empty header columns cleanly
-            mapped_indices = set(col_map.values())
-            unmapped_cols = [
-                str(header_row[i]).strip()
-                for i in range(len(header_row))
-                if i not in mapped_indices
-                and header_row[i] is not None
-                and str(header_row[i]).strip()
-                and norm_vn(header_row[i]) not in ("stt", "tt", "no", "ghi chu", "note")
-            ]
-            if unmapped_cols:
-                warnings.append(
-                    f"Sheet '{sheet_name}': bỏ qua {len(unmapped_cols)} cột chưa khớp ({', '.join(unmapped_cols[:4])})."
-                )
-
-            col_mappings_display = [
+            is_strong_personnel = sheet_type == "personnel" and (
+                "full_name" in col_map
+                and sum(1 for k in ("role", "salary_vnd", "certificate_name") if k in col_map) >= 2
+            )
+            classified_sheets.append(
                 {
-                    "source_column": str(header_row[c_idx]).strip(),
-                    "target_field": field,
-                    "target_label": FIELD_LABELS_VI.get(field, field),
-                }
-                for field, c_idx in col_map.items()
-            ]
-
-            def _cell(row: List[object], field: str) -> object:
-                idx = col_map.get(field)
-                if idx is None or idx >= len(row):
-                    return None
-                return row[idx]
-
-            added_count = 0
-
-            # ----------------------------------------------------------
-            # PARSE PERSONNEL SHEET (with blank-row carry-forward & multi-cert split)
-            # ----------------------------------------------------------
-            if sheet_type == "personnel":
-                last_name = ""
-                last_role = ""
-                last_salary: Optional[float] = None
-                last_exp = 0
-
-                for offset, row in enumerate(data_rows, start=header_idx + 2):
-                    if not row or all(c is None or str(c).strip() == "" for c in row):
-                        continue
-
-                    raw_name = str(_cell(row, "full_name") or "").strip()
-                    raw_role = str(_cell(row, "role") or "").strip()
-                    raw_salary = parse_vn_currency(_cell(row, "salary_vnd"))
-                    raw_cert = str(_cell(row, "certificate_name") or "").strip()
-                    raw_code = str(_cell(row, "cert_code") or "").strip()
-                    raw_exp = _cell(row, "experience_years")
-
-                    # Skip summary total rows
-                    if norm_vn(raw_name) in ("tong", "tong cong", "cong", "total"):
-                        continue
-
-                    # Carry forward employee info if continuation row only has certificate/expiry
-                    if raw_name:
-                        last_name = raw_name
-                        last_role = raw_role or ""
-                        last_salary = raw_salary
-                        try:
-                            last_exp = int(float(str(raw_exp).strip())) if raw_exp not in (None, "") else 0
-                        except ValueError:
-                            last_exp = 0
-                    elif last_name and (raw_cert or _cell(row, "expiry_date")):
-                        raw_name = last_name
-                        if not raw_role:
-                            raw_role = last_role
-                        if raw_salary is None:
-                            raw_salary = last_salary
-                    else:
-                        continue
-
-                    exp_date, exp_warn = parse_vn_date(_cell(row, "expiry_date"))
-                    iss_date, _ = parse_vn_date(_cell(row, "issue_date"))
-                    busy_until_dt, _ = parse_vn_date(_cell(row, "busy_until"))
-                    cur_proj = str(_cell(row, "current_project") or "").strip()
-                    if exp_warn:
-                        warnings.append(f"Sheet '{sheet_name}' dòng {offset} ({raw_name}): {exp_warn}")
-
-                    cert_list = _split_certificates_cell(raw_cert) if raw_cert else [""]
-                    for c_i, cert_item in enumerate(cert_list):
-                        personnel_out.append(
-                            VaultEngineer(
-                                id=f"imp-eng-{uuid.uuid4().hex[:8]}",
-                                full_name=raw_name,
-                                role=raw_role or last_role,
-                                salary_vnd=raw_salary if c_i == 0 else raw_salary,
-                                certificate_name=cert_item,
-                                cert_code=raw_code if c_i == 0 else "",
-                                issue_date=iss_date,
-                                expiry_date=exp_date,
-                                experience_years=last_exp,
-                                current_project=cur_proj,
-                                busy_until=busy_until_dt,
-                            )
-                        )
-                        added_count += 1
-
-            # ----------------------------------------------------------
-            # PARSE FINANCIALS SHEET
-            # ----------------------------------------------------------
-            elif sheet_type == "financials":
-                for offset, row in enumerate(data_rows, start=header_idx + 2):
-                    if not row or all(c is None or str(c).strip() == "" for c in row):
-                        continue
-                    raw_year = _cell(row, "year")
-                    year_int: Optional[int] = None
-                    if raw_year is not None:
-                        m_y = re.search(r"(19|20)\d{2}", str(raw_year))
-                        if m_y:
-                            year_int = int(m_y.group(0))
-                    rev = parse_vn_currency(_cell(row, "revenue_vnd"))
-                    if year_int is None or rev is None:
-                        continue
-                    net_w = parse_vn_currency(_cell(row, "net_worth_vnd")) or 0.0
-                    prof = parse_vn_currency(_cell(row, "profit_after_tax_vnd")) or 0.0
-                    audit = str(_cell(row, "audit_firm") or "").strip()
-                    financials_out.append(
-                        VaultFinancialYear(
-                            year=year_int,
-                            revenue_vnd=rev,
-                            net_worth_vnd=net_w,
-                            profit_after_tax_vnd=prof,
-                            audit_firm=audit,
-                        )
-                    )
-                    added_count += 1
-
-            # ----------------------------------------------------------
-            # PARSE SIMILAR CONTRACTS SHEET
-            # ----------------------------------------------------------
-            elif sheet_type == "contracts":
-                for offset, row in enumerate(data_rows, start=header_idx + 2):
-                    if not row or all(c is None or str(c).strip() == "" for c in row):
-                        continue
-                    proj = str(_cell(row, "project_name") or "").strip()
-                    code = str(_cell(row, "contract_code") or "").strip()
-                    if not proj and not code:
-                        continue
-                    if norm_vn(proj) in ("tong", "tong cong", "cong", "total"):
-                        continue
-                    val_vnd = parse_vn_currency(_cell(row, "value_vnd")) or 0.0
-                    client = str(_cell(row, "client") or "").strip()
-                    comp_dt, dt_warn = parse_vn_date(_cell(row, "completion_date"))
-                    if dt_warn:
-                        warnings.append(f"Sheet '{sheet_name}' dòng {offset}: {dt_warn}")
-                    domain = str(_cell(row, "domain") or "").strip()
-                    status_raw = str(_cell(row, "certificate_status") or "Đã nghiệm thu").strip()
-                    rem_vnd = parse_vn_currency(_cell(row, "remaining_value_vnd")) or 0.0
-                    is_ongoing = rem_vnd > 0 or any(
-                        kw in norm_vn(status_raw) for kw in ("dang thuc hien", "do dang", "ongoing", "dang lam")
-                    )
-
-                    contracts_out.append(
-                        VaultSimilarContract(
-                            id=f"imp-ct-{uuid.uuid4().hex[:8]}",
-                            contract_code=code or f"HĐ-{offset}",
-                            project_name=proj or code,
-                            client=client,
-                            value_vnd=val_vnd,
-                            completion_date=comp_dt,
-                            domain=domain,
-                            certificate_status=status_raw,
-                            status="ongoing" if is_ongoing else "completed",
-                            remaining_value_vnd=rem_vnd,
-                        )
-                    )
-                    added_count += 1
-
-            type_labels = {
-                "personnel": "Nhân sự & Chứng chỉ",
-                "financials": "Tài chính & BCTC",
-                "contracts": "Hợp đồng Tương tự",
-            }
-            detected_sheets.append(
-                {
-                    "file_name": filename,
+                    "filename": filename,
                     "sheet_name": sheet_name,
+                    "matrix": matrix,
                     "sheet_type": sheet_type,
-                    "sheet_type_label": type_labels.get(sheet_type, sheet_type),
-                    "header_row": header_idx + 1,
-                    "row_count": added_count,
-                    "used_llm_header_fallback": used_llm_fallback,
-                    "column_mappings": col_mappings_display,
+                    "header_idx": header_idx,
+                    "col_map": col_map,
+                    "used_llm_fallback": used_llm_fallback,
+                    "is_strong_personnel": is_strong_personnel,
                 }
             )
+
+    has_strong_personnel_sheet = any(item["is_strong_personnel"] for item in classified_sheets)
+
+    # Pass 2: Extract rows from verified structured sheets
+    for item in classified_sheets:
+        filename = item["filename"]
+        sheet_name = item["sheet_name"]
+        matrix = item["matrix"]
+        sheet_type = item["sheet_type"]
+        header_idx = item["header_idx"]
+        col_map = item["col_map"]
+        used_llm_fallback = item["used_llm_fallback"]
+
+        # When a real explicit personnel sheet exists, never merge weaker summary tables into personnel
+        if sheet_type == "personnel" and has_strong_personnel_sheet and not item["is_strong_personnel"]:
+            continue
+
+        header_row = matrix[header_idx]
+        data_rows = matrix[header_idx + 1 :]
+
+        # Report any unmapped non-empty header columns cleanly
+        mapped_indices = set(col_map.values())
+        unmapped_cols = [
+            str(header_row[i]).strip()
+            for i in range(len(header_row))
+            if i not in mapped_indices
+            and header_row[i] is not None
+            and str(header_row[i]).strip()
+            and norm_vn(header_row[i]) not in ("stt", "tt", "no", "ghi chu", "note")
+        ]
+        if unmapped_cols:
+            warnings.append(
+                f"Sheet '{sheet_name}': bỏ qua {len(unmapped_cols)} cột chưa khớp ({', '.join(unmapped_cols[:4])})."
+            )
+
+        col_mappings_display = [
+            {
+                "source_column": str(header_row[c_idx]).strip(),
+                "target_field": field,
+                "target_label": FIELD_LABELS_VI.get(field, field),
+            }
+            for field, c_idx in col_map.items()
+        ]
+
+        def _cell(row: List[object], field: str) -> object:
+            idx = col_map.get(field)
+            if idx is None or idx >= len(row):
+                return None
+            return row[idx]
+
+        added_count = 0
+
+        # ----------------------------------------------------------
+        # PARSE PERSONNEL SHEET (with blank-row carry-forward & multi-cert split)
+        # ----------------------------------------------------------
+        if sheet_type == "personnel":
+            salary_col_idx = col_map.get("salary_vnd")
+            salary_header_norm = (
+                norm_vn(header_row[salary_col_idx])
+                if salary_col_idx is not None and salary_col_idx < len(header_row)
+                else ""
+            )
+            last_name = ""
+            last_role = ""
+            last_salary: Optional[float] = None
+            last_exp = 0
+
+            for offset, row in enumerate(data_rows, start=header_idx + 2):
+                if not row or all(c is None or str(c).strip() == "" for c in row):
+                    continue
+
+                raw_name = str(_cell(row, "full_name") or "").strip()
+                raw_role = str(_cell(row, "role") or "").strip()
+                raw_salary = _parse_salary_vnd(_cell(row, "salary_vnd"), salary_header_norm)
+                raw_cert = str(_cell(row, "certificate_name") or "").strip()
+                raw_code = str(_cell(row, "cert_code") or "").strip()
+                raw_exp = _cell(row, "experience_years")
+
+                # Skip summary, header, or subtotal rows
+                if raw_name and _is_summary_or_header_label(raw_name):
+                    continue
+
+                # Skip department/center summary rows when position & salary are both empty
+                norm_raw_name = norm_vn(raw_name)
+                if (
+                    raw_name
+                    and not raw_role
+                    and raw_salary is None
+                    and any(
+                        norm_raw_name.startswith(pref)
+                        for pref in ("trung tam ", "phong ", "khoi ", "ban ", "bo phan ", "nhom ")
+                    )
+                ):
+                    continue
+
+                # Carry forward employee info if continuation row only has certificate/expiry
+                if raw_name:
+                    last_name = raw_name
+                    last_role = raw_role or ""
+                    last_salary = raw_salary
+                    try:
+                        last_exp = int(float(str(raw_exp).strip())) if raw_exp not in (None, "") else 0
+                    except ValueError:
+                        last_exp = 0
+                elif last_name and (raw_cert or _cell(row, "expiry_date")):
+                    raw_name = last_name
+                    if not raw_role:
+                        raw_role = last_role
+                    if raw_salary is None:
+                        raw_salary = last_salary
+                else:
+                    continue
+
+                exp_date, exp_warn = parse_vn_date(_cell(row, "expiry_date"))
+                iss_date, _ = parse_vn_date(_cell(row, "issue_date"))
+                busy_from_dt, _ = parse_vn_date(_cell(row, "busy_from"))
+                busy_until_dt, _ = parse_vn_date(_cell(row, "busy_until"))
+                cur_proj = str(_cell(row, "current_project") or "").strip()
+                proj_code = str(_cell(row, "project_code") or "").strip()
+                raw_alloc = _cell(row, "allocation_pct")
+                alloc_pct = 100
+                if raw_alloc not in (None, ""):
+                    m_alloc = re.search(r"(\d+(?:\.\d+)?)", str(raw_alloc).replace(",", "."))
+                    if m_alloc:
+                        val_a = float(m_alloc.group(1))
+                        if 0 < val_a <= 1.0:
+                            val_a *= 100.0
+                        alloc_pct = max(0, min(100, int(round(val_a))))
+                raw_status = norm_vn(_cell(row, "availability_status"))
+                if not cur_proj and any(k in raw_status for k in ("ban", "du an", "busy")):
+                    cur_proj = "Dự án đang thực hiện"
+                notes_txt = str(_cell(row, "notes") or "").strip()
+                if exp_warn:
+                    warnings.append(f"Sheet '{sheet_name}' dòng {offset} ({raw_name}): {exp_warn}")
+
+                cert_list = _split_certificates_cell(raw_cert) if raw_cert else [""]
+                for c_i, cert_item in enumerate(cert_list):
+                    personnel_out.append(
+                        VaultEngineer(
+                            id=f"imp-eng-{uuid.uuid4().hex[:8]}",
+                            full_name=raw_name,
+                            role=raw_role or last_role,
+                            salary_vnd=raw_salary,
+                            certificate_name=cert_item,
+                            cert_code=raw_code if c_i == 0 else "",
+                            issue_date=iss_date,
+                            expiry_date=exp_date,
+                            experience_years=last_exp,
+                            current_project=cur_proj,
+                            project_code=proj_code,
+                            busy_from=busy_from_dt or None,
+                            busy_until=busy_until_dt or None,
+                            allocation_pct=alloc_pct,
+                            notes=notes_txt,
+                        )
+                    )
+                    added_count += 1
+
+        # ----------------------------------------------------------
+        # PARSE FINANCIALS SHEET
+        # ----------------------------------------------------------
+        elif sheet_type == "financials":
+            for offset, row in enumerate(data_rows, start=header_idx + 2):
+                if not row or all(c is None or str(c).strip() == "" for c in row):
+                    continue
+                raw_year = _cell(row, "year")
+                year_int: Optional[int] = None
+                if raw_year is not None:
+                    m_y = re.search(r"(19|20)\d{2}", str(raw_year))
+                    if m_y:
+                        year_int = int(m_y.group(0))
+                rev = parse_vn_currency(_cell(row, "revenue_vnd"))
+                if year_int is None or rev is None:
+                    continue
+                net_w = parse_vn_currency(_cell(row, "net_worth_vnd")) or 0.0
+                prof = parse_vn_currency(_cell(row, "profit_after_tax_vnd")) or 0.0
+                audit = str(_cell(row, "audit_firm") or "").strip()
+                financials_out.append(
+                    VaultFinancialYear(
+                        year=year_int,
+                        revenue_vnd=rev,
+                        net_worth_vnd=net_w,
+                        profit_after_tax_vnd=prof,
+                        audit_firm=audit,
+                    )
+                )
+                added_count += 1
+
+        # ----------------------------------------------------------
+        # PARSE SIMILAR CONTRACTS SHEET
+        # ----------------------------------------------------------
+        elif sheet_type == "contracts":
+            for offset, row in enumerate(data_rows, start=header_idx + 2):
+                if not row or all(c is None or str(c).strip() == "" for c in row):
+                    continue
+                proj = str(_cell(row, "project_name") or "").strip()
+                code = str(_cell(row, "contract_code") or "").strip()
+                if not proj and not code:
+                    continue
+                if (proj and _is_summary_or_header_label(proj)) or (
+                    code and _is_summary_or_header_label(code)
+                ):
+                    continue
+                val_vnd = parse_vn_currency(_cell(row, "value_vnd")) or 0.0
+                client = str(_cell(row, "client") or "").strip()
+                comp_dt, dt_warn = parse_vn_date(_cell(row, "completion_date"))
+                if dt_warn:
+                    warnings.append(f"Sheet '{sheet_name}' dòng {offset}: {dt_warn}")
+                domain = str(_cell(row, "domain") or "").strip()
+                status_raw = str(_cell(row, "certificate_status") or "Đã nghiệm thu").strip()
+                rem_vnd = parse_vn_currency(_cell(row, "remaining_value_vnd")) or 0.0
+                is_ongoing = rem_vnd > 0 or any(
+                    kw in norm_vn(status_raw) for kw in ("dang thuc hien", "do dang", "ongoing", "dang lam")
+                )
+
+                contracts_out.append(
+                    VaultSimilarContract(
+                        id=f"imp-ct-{uuid.uuid4().hex[:8]}",
+                        contract_code=code or f"HĐ-{offset}",
+                        project_name=proj or code,
+                        client=client,
+                        value_vnd=val_vnd,
+                        completion_date=comp_dt,
+                        domain=domain,
+                        certificate_status=status_raw,
+                        status="ongoing" if is_ongoing else "completed",
+                        remaining_value_vnd=rem_vnd,
+                    )
+                )
+                added_count += 1
+
+        type_labels = {
+            "personnel": "Nhân sự & Chứng chỉ",
+            "financials": "Tài chính & BCTC",
+            "contracts": "Hợp đồng Tương tự",
+        }
+        detected_sheets.append(
+            {
+                "file_name": filename,
+                "sheet_name": sheet_name,
+                "sheet_type": sheet_type,
+                "sheet_type_label": type_labels.get(sheet_type, sheet_type),
+                "header_row": header_idx + 1,
+                "row_count": added_count,
+                "used_llm_header_fallback": used_llm_fallback,
+                "column_mappings": col_mappings_display,
+            }
+        )
 
     return {
         "detected_sheets": detected_sheets,

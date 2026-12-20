@@ -26,11 +26,11 @@ export const SCurveCashflowSVG: React.FC<SCurveCashflowSVGProps> = ({
   }
 
   const width = 560;
-  const height = 280;
+  const height = 296;
   const padL = 62;
   const padR = 20;
-  const padT = 26;
-  const padB = 40;
+  const padT = 44;
+  const padB = 42;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -150,38 +150,50 @@ export const SCurveCashflowSVG: React.FC<SCurveCashflowSVGProps> = ({
           <path key={i} d={d} fill="rgba(220, 38, 38, 0.14)" />
         ))}
 
-        {/* Peak Deficit Dashed Marker */}
-        {peakPt && peakDeficitVnd > 0 && (
-          <g>
-            <line
-              x1={toX(peakPt.month)}
-              y1={toY(peakPt.cum_outflow)}
-              x2={toX(peakPt.month)}
-              y2={toY(peakPt.cum_inflow)}
-              stroke="#DC2626"
-              strokeWidth="1.75"
-              strokeDasharray="3 2"
-            />
-            <circle cx={toX(peakPt.month)} cy={toY(peakPt.cum_outflow)} r={4} fill="#DC2626" />
-            <circle cx={toX(peakPt.month)} cy={toY(peakPt.cum_inflow)} r={4} fill="#DC2626" />
-            <g
-              transform={`translate(${Math.min(
-                padL + plotW - 92,
-                Math.max(padL + 92, toX(peakPt.month))
-              )}, ${Math.max(padT + 14, toY(peakPt.cum_outflow) - 16)})`}
-            >
-              <rect x={-88} y={-11} width={176} height={20} rx={4} fill="#B91C1C" />
-              <text
-                x={0}
-                y={2.5}
-                textAnchor="middle"
-                className="fill-[#FFFFFF] font-mono text-[9.5px] font-semibold tabular-nums"
-              >
-                Đỉnh âm: -{formatVndCompact(peakDeficitVnd)} (T{peakDeficitMonth})
-              </text>
+        {/* Peak Deficit Dashed Marker — Badge strictly above chart headroom so curves are never obscured */}
+        {peakPt && peakDeficitVnd > 0 && (() => {
+          const px = toX(peakPt.month);
+          const badgeCenterX = Math.min(padL + plotW - 96, Math.max(padL + 96, px));
+          const badgeY = 14;
+          return (
+            <g>
+              {/* Thin dashed leader line from badge down to outflow curve */}
+              <line
+                x1={px}
+                y1={badgeY + 10}
+                x2={px}
+                y2={toY(peakPt.cum_outflow)}
+                stroke="#DC2626"
+                strokeWidth="1.2"
+                strokeDasharray="2 2"
+                opacity="0.7"
+              />
+              {/* Deficit span marker between outflow and inflow */}
+              <line
+                x1={px}
+                y1={toY(peakPt.cum_outflow)}
+                x2={px}
+                y2={toY(peakPt.cum_inflow)}
+                stroke="#DC2626"
+                strokeWidth="1.8"
+                strokeDasharray="3 2"
+              />
+              <circle cx={px} cy={toY(peakPt.cum_outflow)} r={4} fill="#DC2626" />
+              <circle cx={px} cy={toY(peakPt.cum_inflow)} r={4} fill="#DC2626" />
+              <g transform={`translate(${badgeCenterX}, ${badgeY})`}>
+                <rect x={-94} y={-11} width={188} height={22} rx={4} fill="#B91C1C" />
+                <text
+                  x={0}
+                  y={3}
+                  textAnchor="middle"
+                  className="fill-[#FFFFFF] font-mono text-[10px] font-semibold tabular-nums"
+                >
+                  Đỉnh âm: -{formatVndCompact(peakDeficitVnd)} (T{peakDeficitMonth})
+                </text>
+              </g>
             </g>
-          </g>
-        )}
+          );
+        })()}
 
         {/* S-Curve Lines */}
         <path d={outPath} fill="none" stroke="#0B1F3A" strokeWidth="2.4" strokeLinejoin="round" />

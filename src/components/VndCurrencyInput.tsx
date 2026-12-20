@@ -90,7 +90,11 @@ export const VndCurrencyInput: React.FC<VndCurrencyInputProps> = ({
 
   return (
     <div className="w-full space-y-1.5">
-      <div className="relative flex items-center">
+      <div
+        className={`flex items-stretch w-full ${
+          compact ? 'h-10' : 'h-11'
+        } rounded-md border border-[#CBD5E1] bg-[#FFFFFF] overflow-hidden focus-within:border-[#0B1F3A] focus-within:ring-1 focus-within:ring-[#0B1F3A]/20 transition-colors`}
+      >
         <input
           ref={inputRef}
           type="text"
@@ -101,11 +105,9 @@ export const VndCurrencyInput: React.FC<VndCurrencyInputProps> = ({
           onBlur={() => setIsFocused(false)}
           onChange={handleChange}
           placeholder={placeholder}
-          className={`w-full ${
-            compact ? 'h-10 pr-12' : 'h-11 pr-14'
-          } px-3.5 rounded-md border border-[#CBD5E1] bg-[#FFFFFF] font-mono text-[15px] font-medium text-[#0F172A] tabular-nums focus:outline-none focus:border-[#0B1F3A] focus:ring-1 focus:ring-[#0B1F3A]/20 transition-colors`}
+          className="flex-1 min-w-0 px-3 bg-transparent border-0 font-mono text-[14.5px] font-medium text-[#0F172A] tabular-nums focus:outline-none"
         />
-        <span className="pointer-events-none absolute right-3 text-[12.5px] font-semibold text-[#64748B] select-none">
+        <span className="px-2.5 flex items-center justify-center bg-[#F8FAFC] border-l border-[#E2E8F0] text-[12px] font-semibold text-[#64748B] shrink-0 select-none">
           VNĐ
         </span>
       </div>

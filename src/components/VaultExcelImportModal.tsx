@@ -106,6 +106,10 @@ export const VaultExcelImportModal: React.FC<VaultExcelImportModalProps> = ({
       const { company_info, personnel, financials, contracts } = preview.parsed_data;
 
       let nextVault: CapabilityVault;
+      const incomingSectors =
+        company_info.business_sectors && company_info.business_sectors.length > 0
+          ? company_info.business_sectors
+          : undefined;
       if (importMode === 'replace') {
         nextVault = {
           ...currentVault,
@@ -113,6 +117,7 @@ export const VaultExcelImportModal: React.FC<VaultExcelImportModalProps> = ({
           tax_code: company_info.tax_code ?? currentVault.tax_code,
           credit_limit_vnd: company_info.credit_limit_vnd ?? currentVault.credit_limit_vnd,
           iso_certifications: company_info.iso_certifications ?? currentVault.iso_certifications,
+          business_sectors: incomingSectors ?? currentVault.business_sectors,
           is_sample_profile: false,
           engineers: personnel.length > 0 ? personnel : currentVault.engineers,
           financials: financials.length > 0 ? financials : currentVault.financials,
@@ -124,12 +129,16 @@ export const VaultExcelImportModal: React.FC<VaultExcelImportModalProps> = ({
         for (const f of financials) {
           finByYear.set(f.year, f);
         }
+        const mergedSectors = incomingSectors
+          ? Array.from(new Set([...(currentVault.business_sectors || []), ...incomingSectors]))
+          : currentVault.business_sectors;
         nextVault = {
           ...currentVault,
           company_name: company_info.company_name || currentVault.company_name,
           tax_code: company_info.tax_code || currentVault.tax_code,
           credit_limit_vnd: company_info.credit_limit_vnd || currentVault.credit_limit_vnd,
           iso_certifications: company_info.iso_certifications || currentVault.iso_certifications,
+          business_sectors: mergedSectors,
           is_sample_profile: false,
           engineers: [...currentVault.engineers, ...personnel],
           financials: Array.from(finByYear.values()).sort((a, b) => a.year - b.year),

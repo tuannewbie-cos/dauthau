@@ -18,11 +18,11 @@ export const PricingCurveSVG: React.FC<PricingCurveSVGProps> = ({
   if (!curve || curve.length < 2) return null;
 
   const width = 460;
-  const height = 148;
-  const padL = 44;
-  const padR = 16;
-  const padT = 18;
-  const padB = 28;
+  const height = 168;
+  const padL = 48;
+  const padR = 18;
+  const padT = 22;
+  const padB = 34;
   const plotW = width - padL - padR;
   const plotH = height - padT - padB;
 
@@ -67,6 +67,15 @@ export const PricingCurveSVG: React.FC<PricingCurveSVGProps> = ({
       </div>
 
       <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-auto block">
+        {/* Y-Axis baseline */}
+        <line
+          x1={padL}
+          y1={padT}
+          x2={padL}
+          y2={padT + plotH}
+          stroke="#CBD5E1"
+          strokeWidth="1"
+        />
         {/* Zero line */}
         <line
           x1={padL}
@@ -77,10 +86,10 @@ export const PricingCurveSVG: React.FC<PricingCurveSVGProps> = ({
           strokeWidth="1"
         />
         <text
-          x={padL - 6}
-          y={zeroY + 3}
+          x={padL - 10}
+          y={Math.min(zeroY + 3.5, padT + plotH - 6)}
           textAnchor="end"
-          className="fill-[#64748B] font-mono text-[9.5px]"
+          className="fill-[#64748B] font-mono text-[10px]"
         >
           0
         </text>
@@ -145,16 +154,16 @@ export const PricingCurveSVG: React.FC<PricingCurveSVGProps> = ({
           strokeWidth="2"
         />
 
-        {/* X Axis Discount Ticks */}
+        {/* X Axis Discount Ticks (with left clearance from Y-axis 0 label) */}
         {[0, 5, 10, 15, 20].map((d) => (
           <text
             key={d}
-            x={toX(d)}
-            y={height - 6}
-            textAnchor="middle"
-            className="fill-[#64748B] font-mono text-[9.5px] tabular-nums"
+            x={d === 0 ? toX(d) + 3 : toX(d)}
+            y={padT + plotH + 18}
+            textAnchor={d === 0 ? 'start' : 'middle'}
+            className="fill-[#64748B] font-mono text-[10px] tabular-nums"
           >
-            -{d}%
+            {d === 0 ? '0%' : `-${d}%`}
           </text>
         ))}
       </svg>

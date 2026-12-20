@@ -284,13 +284,14 @@ class EnterpriseFiveCasesTest(unittest.TestCase):
         self.assertGreater(sim_b["financing_cost_vnd"], sim_a["financing_cost_vnd"])
         self.assertLess(sim_b["net_profit_vnd"], sim_a["net_profit_vnd"])
 
-        # Exact accounting consistency
+        # Exact after-tax (20% CIT) accounting consistency: profit_drop = (1 - 0.20) * fin_delta
         profit_drop = sim_a["net_profit_vnd"] - sim_b["net_profit_vnd"]
         fin_delta = sim_b["financing_cost_vnd"] - sim_a["financing_cost_vnd"]
+        expected_after_tax_drop = round(fin_delta * 0.80)
         self.assertLess(
-            abs(profit_drop - fin_delta),
+            abs(profit_drop - expected_after_tax_drop),
             1000,
-            f"Accounting mismatch: profit_drop={profit_drop}, fin_delta={fin_delta}",
+            f"Accounting mismatch: profit_drop={profit_drop}, expected_after_tax_drop={expected_after_tax_drop}",
         )
 
         # Monthly series monotonicity & non-empty deficit

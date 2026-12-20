@@ -476,14 +476,30 @@ export const DecisionCommandView: React.FC = () => {
           </div>
           {sim && (
             <div className="flex items-baseline gap-2 flex-wrap tabular-nums">
-              <span
-                className={`font-sans text-[26px] font-bold leading-none ${
-                  sim.is_below_breakeven ? 'text-[#DC2626]' : 'text-[#0B1F3A]'
-                }`}
-              >
-                -{sim.max_breakeven_discount_pct}%
-              </span>
-              <span className="text-[13.5px] text-[#475569]">giảm giá tối đa</span>
+              {sim.breakeven_floor_vnd > sim.assumptions.revenue_vnd + 1 ? (
+                <>
+                  <span className="font-sans text-[22px] font-bold leading-none text-[#DC2626] whitespace-nowrap">
+                    {formatVndCompact(sim.breakeven_floor_vnd)}
+                  </span>
+                  <span className="text-[12.5px] font-medium text-[#DC2626]">
+                    Không hòa vốn ở giá gói (thiếu{' '}
+                    {formatVndCompact(sim.breakeven_floor_vnd - sim.assumptions.revenue_vnd)})
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span
+                    className={`font-sans text-[26px] font-bold leading-none ${
+                      sim.is_below_breakeven ? 'text-[#DC2626]' : 'text-[#0B1F3A]'
+                    }`}
+                  >
+                    {Math.abs(sim.max_breakeven_discount_pct) < 0.05
+                      ? '0.0%'
+                      : `-${Math.abs(sim.max_breakeven_discount_pct).toFixed(1)}%`}
+                  </span>
+                  <span className="text-[13.5px] text-[#475569]">giảm giá tối đa</span>
+                </>
+              )}
             </div>
           )}
           <div className="flex items-center justify-between gap-2 text-[13.5px]">
@@ -497,7 +513,10 @@ export const DecisionCommandView: React.FC = () => {
             </span>
             {sim && (
               <span className="font-mono text-[12.5px] text-[#0F766E] whitespace-nowrap">
-                Mục tiêu: -{sim.max_target_margin_discount_pct}%
+                Mục tiêu:{' '}
+                {Math.abs(sim.max_target_margin_discount_pct) < 0.05
+                  ? '0.0%'
+                  : `-${Math.abs(sim.max_target_margin_discount_pct).toFixed(1)}%`}
               </span>
             )}
           </div>

@@ -24,7 +24,22 @@ class VaultEngineer(BaseModel):
     certificates: List[VaultCertificate] = Field(default_factory=list)
     experience_years: int = 0
     current_project: str = ""  # Dự án đang huy động
+    project_code: str = ""  # Mã dự án / Mã gói thầu
+    busy_from: Optional[str] = None  # YYYY-MM-DD | None
     busy_until: Optional[str] = None  # YYYY-MM-DD | None
+    allocation_pct: int = 100  # % thời gian phân bổ (25, 50, 75, 100)
+    notes: str = ""  # Ghi chú vai trò trong dự án
+    availability_status: Optional[Literal["busy", "freeing_soon", "available"]] = None
+
+
+class PersonnelAssignmentPatch(BaseModel):
+    current_project: str = ""
+    project_code: str = ""
+    busy_from: Optional[str] = None
+    busy_until: Optional[str] = None
+    allocation_pct: int = 100
+    notes: str = ""
+    release_to_available: bool = False
 
 
 class VaultFinancialYear(BaseModel):
@@ -61,6 +76,7 @@ class CapabilityVault(BaseModel):
     tax_code: str = ""
     credit_limit_vnd: float = 0
     iso_certifications: str = ""
+    business_sectors: List[str] = Field(default_factory=list)
     is_sample_profile: bool = False
     updated_at: str = ""
     engineers: List[VaultEngineer] = Field(default_factory=list)
@@ -232,14 +248,17 @@ class FinanceAssumptions(BaseModel):
     boq_cost_is_estimated: bool = True
     hidden_gap_cost_vnd: float = 0.0
     personnel_allocation_pct: float = 65.0
+    team_size: Optional[int] = None
     assigned_engineer_ids: List[str] = Field(default_factory=list)
     monthly_labor_fallback_vnd: float = 120_000_000
     competition_level: Literal["low", "medium", "high"] = "medium"
     penalty_rate_per_day_pct: float = 0.1
     penalty_cap_pct: float = 8.0
     staged_payments: bool = True
-    downside_inflation_pct: float = 4.0
-    severe_inflation_pct: float = 6.0
+    downside_inflation_pct: float = 5.0
+    severe_inflation_pct: float = 7.0
+    corporate_tax_rate_pct: float = 20.0
+    unpriced_boq_reserve_pct: float = 8.0
 
 
 class MonthlyCashflowPoint(BaseModel):
@@ -280,6 +299,8 @@ class FinanceSimulationResult(BaseModel):
     bid_price_vnd: float
     cost_personnel_vnd: float
     personnel_cost_source: str
+    assigned_staff_count: int = 0
+    available_pool_count: int = 0
     cost_boq_vnd: float
     cost_hidden_vnd: float
     cost_admin_vnd: float
@@ -297,6 +318,40 @@ class FinanceSimulationResult(BaseModel):
     monthly_series: List[MonthlyCashflowPoint] = Field(default_factory=list)
     scenarios: List[StressScenarioResult] = Field(default_factory=list)
     pricing_curve: List[PricingCurvePoint] = Field(default_factory=list)
+    duration_ms: float = 0.0
+
+
+class AutoOptimizeRosterItem(BaseModel):
+    id: str
+    full_name: str
+    role: str = ""
+    salary_vnd: float = 0.0
+    certificate_name: str = ""
+    expiry_date: str = ""
+    fit_reason: str = ""
+
+
+class AutoOptimizeResult(BaseModel):
+    optimal_discount_pct: float
+    optimal_bid_price_vnd: float
+    expected_profit_vnd: float
+    win_probability_pct: float
+    net_profit_vnd: float
+    net_margin_pct: float
+    downside_net_profit_vnd: float
+    constraints_satisfied: bool
+    constraint_note: str
+    team_size: int
+    selected_roster: List[AutoOptimizeRosterItem] = Field(default_factory=list)
+    roster_monthly_salary_vnd: float = 0.0
+    roster_total_labor_cost_vnd: float = 0.0
+    current_advance_pct: float = 0.0
+    suggested_advance_pct: float = 20.0
+    savings_financing_vnd: float = 0.0
+    savings_peak_deficit_vnd: float = 0.0
+    negotiation_advice: str = ""
+    bullets: List[str] = Field(default_factory=list)
+    simulation: FinanceSimulationResult
     duration_ms: float = 0.0
 
 
@@ -377,6 +432,7 @@ class RadarFlag(BaseModel):
         "revenue",
         "overtrading",
         "similar_contract",
+        "domain_mismatch",
         "personnel_cert",
         "personnel_conflict",
         "timeline",
@@ -399,6 +455,7 @@ class RadarTender(BaseModel):
     procuring_entity: str = ""
     investor: str = ""
     sector: str = "Hàng hóa"  # Hàng hóa | Phi tư vấn | Tư vấn | Xây lắp
+    selection_method: str = "Đấu thầu rộng rãi qua mạng"
     estimated_price_vnd: Optional[float] = None
     contract_type: str = ""
     duration_months: Optional[int] = None
@@ -421,12 +478,36 @@ class RadarScoredTender(RadarTender):
     yellow_flags: List[RadarFlag] = Field(default_factory=list)
     days_remaining: Optional[int] = None
     existing_run_id: Optional[str] = None
+    domain_match: Optional[bool] = None
     score_breakdown: dict = Field(default_factory=dict)
 
 
-class RadarFeedResponse(BaseModel):
+class RadarSummaryCounts(BaseModel):
+    go_count: int = 0
+    warning_count: int = 0
+    jv_count: int = 0
+    nogo_count: int = 0
+    red_flag_tenders: int = 0
+
+
+class RadarSyncMeta(BaseModel):
     last_synced_at: str
-    sync_source: Literal["live_egp", "cached_sync", "sync_blocked_fallback"]
+    sync_source: Literal["live_egp", "cached_sync", "imported_real", "sync_error"]
+    message: str
+
+
+class RadarFeedResponse(BaseModel):
+    # Paginated canonical fields
+    items: List[RadarScoredTender] = Field(default_factory=list)
+    total: int = 0
+    page: int = 1
+    page_size: int = 15
+    total_pages: int = 1
+    summary: RadarSummaryCounts = Field(default_factory=RadarSummaryCounts)
+    sync_meta: RadarSyncMeta
+    # Backwards-compatible legacy aliases
+    last_synced_at: str
+    sync_source: Literal["live_egp", "cached_sync", "imported_real", "sync_error"]
     sync_message: str
     total_count: int
     filtered_count: int
@@ -434,6 +515,50 @@ class RadarFeedResponse(BaseModel):
     vault_company_name: str = ""
     vault_engineer_count: int = 0
     tenders: List[RadarScoredTender] = Field(default_factory=list)
+
+
+class RadarCriteriaItem(BaseModel):
+    id: str
+    title: str
+    score: int
+    max_score: int
+    status: Literal["PASS", "WARN", "FAIL"]
+    formula: str
+    detail: str
+
+
+class RadarReportPersonnelItem(BaseModel):
+    id: str
+    full_name: str
+    role: str
+    salary_vnd: Optional[float] = None
+    certificate_name: str = ""
+    expiry_date: str = ""
+    current_project: str = ""
+    project_code: str = ""
+    busy_from: Optional[str] = None
+    busy_until: Optional[str] = None
+    allocation_pct: int = 100
+    availability_status: Literal["busy", "freeing_soon", "available"]
+    reason: str = ""
+    cert_expired_before_closing: bool = False
+    busy_conflict_with_closing: bool = False
+
+
+class RadarTenderReportResponse(BaseModel):
+    tender: RadarScoredTender
+    countdown_label: str
+    criteria_breakdown: List[RadarCriteriaItem] = Field(default_factory=list)
+    finance_simulation: FinanceSimulationResult
+    red_flags: List[RadarFlag] = Field(default_factory=list)
+    yellow_flags: List[RadarFlag] = Field(default_factory=list)
+    available_personnel: List[RadarReportPersonnelItem] = Field(default_factory=list)
+    busy_or_ineligible_personnel: List[RadarReportPersonnelItem] = Field(default_factory=list)
+    vault_empty: bool = False
+    vault_company_name: str = ""
+    synced_at: str = ""
+    sync_source: str = "live_egp"
+    generated_in_ms: float = 0.0
 
 
 class RadarLookupRequest(BaseModel):

@@ -2,20 +2,24 @@ from __future__ import annotations
 
 import asyncio
 import hmac
+import json
 import os
+import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, File, Form, Header, HTTPException, Query, UploadFile
+from fastapi import Body, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 
 from openai import OpenAI
-from .finance_engine import simulate_finance
+from . import storage as storage_mod
+from .finance_engine import auto_optimize_bid, build_default_assumptions, simulate_finance
 from .llm_pipeline import (
     LlmConfigurationError,
     execute_real_pipeline,
@@ -24,17 +28,24 @@ from .llm_pipeline import (
 )
 from .models import (
     AnalysisRun,
+    AutoOptimizeResult,
     CapabilityVault,
     FinanceAssumptions,
+    PersonnelAssignmentPatch,
     RadarDeepAuditResponse,
     RadarFeedResponse,
     RadarLookupRequest,
+    RadarTenderReportResponse,
     RunPatchRequest,
 )
 from .parsers import parse_boq_xlsx_bytes, parse_docx_bytes, parse_pdf_bytes
 from .radar_service import (
+    MuasamcongUnavailableError,
+    auto_optimize_radar_tender,
+    build_instant_tender_report,
     build_radar_feed_response,
-    get_cached_or_bootstrap_radar_state,
+    get_cached_radar_state_only,
+    import_real_tenders_from_file,
     lookup_radar_tender,
     open_radar_tender_deep_audit,
     sync_radar_feed,
@@ -54,6 +65,7 @@ from .storage import (
     save_run,
     save_uploaded_file,
     save_vault,
+    update_personnel_assignment,
 )
 
 # Load ./backend/.env strictly inside project directory
@@ -92,6 +104,75 @@ def _verify_access_pin(x_access_pin: Optional[str]) -> None:
         )
 
 
+_QUOTA_LOCK = threading.Lock()
+
+
+def _get_daily_llm_quota() -> int:
+    raw = (os.getenv("DAILY_LLM_QUOTA") or "30").strip()
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return 30
+
+
+def _quota_file_path() -> Path:
+    ensure_data_dirs()
+    return storage_mod.DATA_DIR / "usage_quota.json"
+
+
+def _utc_today_str() -> str:
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def _read_daily_llm_usage() -> Dict[str, Any]:
+    today = _utc_today_str()
+    path = _quota_file_path()
+    try:
+        if path.exists():
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict) and data.get("date_utc") == today:
+                return {"date_utc": today, "count": max(0, int(data.get("count", 0)))}
+    except Exception:
+        pass
+    return {"date_utc": today, "count": 0}
+
+
+def _check_and_consume_daily_llm_quota() -> Dict[str, int]:
+    """Enforce DAILY_LLM_QUOTA per UTC day on paid LLM calls (never blocks free Python endpoints)."""
+    limit = _get_daily_llm_quota()
+    if limit <= 0:
+        return {"used": 0, "limit": 0}
+    with _QUOTA_LOCK:
+        usage = _read_daily_llm_usage()
+        used = int(usage["count"])
+        if used >= limit:
+            raise HTTPException(
+                status_code=429,
+                detail=(
+                    f"Hệ thống đã chạm hạn mức bảo vệ chi phí AI trong ngày ({used}/{limit} lượt phân tích LLM theo ngày UTC). "
+                    "Các tính năng Radar Quốc gia, Báo cáo Tương thích, S-Curve & Tối ưu Phương án Python vẫn hoạt động bình thường không giới hạn; "
+                    "vui lòng thử lại vào ngày mai (UTC) hoặc liên hệ quản trị viên."
+                ),
+            )
+        next_count = used + 1
+        path = _quota_file_path()
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(
+            json.dumps(
+                {
+                    "date_utc": usage["date_utc"],
+                    "count": next_count,
+                    "updated_at": datetime.now(timezone.utc).isoformat(),
+                },
+                ensure_ascii=False,
+                indent=2,
+            ),
+            encoding="utf-8",
+        )
+        tmp.replace(path)
+        return {"used": next_count, "limit": limit}
+
+
 def _parse_allowed_origins() -> List[str]:
     raw = (os.getenv("ALLOWED_ORIGINS") or "").strip()
     if not raw:
@@ -106,16 +187,16 @@ async def _radar_background_poller(stop_event: asyncio.Event) -> None:
         poll_minutes = 10.0
     interval_sec = max(60.0, poll_minutes * 60.0)
 
-    # Non-blocking initial sync shortly after startup (skipped if stopped quickly, e.g. unit tests)
+    # Non-blocking initial live sync shortly after cold start so fresh cloud volumes populate immediately
     try:
-        await asyncio.wait_for(stop_event.wait(), timeout=2.0)
+        await asyncio.wait_for(stop_event.wait(), timeout=1.5)
         return
     except asyncio.TimeoutError:
         pass
 
     while not stop_event.is_set():
         try:
-            await sync_radar_feed()
+            await sync_radar_feed(max_pages=8)
         except Exception:
             pass
         try:
@@ -159,12 +240,15 @@ app.add_middleware(
 def get_health():
     cfg = resolve_llm_config()
     server_configured = bool(cfg["api_key"])
+    usage = _read_daily_llm_usage()
     return {
         "status": "ok",
         "env_configured": server_configured,
         "server_llm_configured": server_configured,
         "server_llm_provider": _detect_llm_provider(cfg["base_url"]) if server_configured else "",
         "pin_required": bool(_get_configured_access_pin()),
+        "daily_llm_quota": _get_daily_llm_quota(),
+        "daily_llm_used": usage["count"],
         "default_base_url": cfg["base_url"],
         "default_fast_model": cfg["fast_model"],
         "default_pro_model": cfg["pro_model"],
@@ -231,16 +315,25 @@ def api_test_llm(
 # NATIONAL PROCUREMENT RADAR (muasamcong.mof.gov.vn)
 # ------------------------------------------------------------------
 @app.get("/api/radar/tenders", response_model=RadarFeedResponse)
-def api_get_radar_tenders(
+async def api_get_radar_tenders(
+    page: int = Query(1, ge=1, description="Số trang (bắt đầu từ 1)"),
+    page_size: int = Query(15, ge=1, le=100, description="Số gói mỗi trang (10 | 15 | 25 | 50)"),
     q: str = Query("", description="Từ khóa tìm kiếm (tên gói, chủ đầu tư, mã IB...)"),
     sector: str = Query("", description="Lĩnh vực (Hàng hóa, Phi tư vấn, Tư vấn, Xây lắp)"),
+    verdict: str = Query("all", description="all | GO | CẢNH BÁO | LIÊN DANH | NO-GO"),
+    flag_filter: str = Query("all", description="all | red_flags | yellow_flags | no_red_flags"),
+    sort_by: str = Query("score_desc", description="score_desc | closing_asc | price_desc | newest"),
+    match_company_sector: bool = Query(False, description="Chỉ hiện gói đúng lĩnh vực kinh doanh cốt lõi của công ty"),
     min_price_ty: Optional[float] = Query(None, description="Giá tối thiểu (tỷ VNĐ)"),
     max_price_ty: Optional[float] = Query(None, description="Giá tối đa (tỷ VNĐ)"),
     status: str = Query("", description="Trạng thái mời thầu"),
-    score_filter: str = Query("all", description="all | go | red_flags | consortium"),
+    score_filter: str = Query("all", description="Legacy filter: all | go | red_flags | consortium"),
 ):
     vault = load_vault()
-    cache_state = get_cached_or_bootstrap_radar_state()
+    cache_state = get_cached_radar_state_only()
+    # Auto-sync once on cold start when no real tenders are cached yet (never creates fake data!)
+    if not cache_state.get("tenders") and os.getenv("DISABLE_RADAR_AUTO_SYNC", "").strip() != "1":
+        cache_state = await sync_radar_feed(max_pages=6)
     return build_radar_feed_response(
         vault=vault,
         cache_state=cache_state,
@@ -250,6 +343,12 @@ def api_get_radar_tenders(
         max_price_ty=max_price_ty,
         status=status,
         score_filter=score_filter,
+        verdict=verdict,
+        flag_filter=flag_filter,
+        sort_by=sort_by,
+        match_company_sector=match_company_sector,
+        page=page,
+        page_size=page_size,
     )
 
 
@@ -257,10 +356,73 @@ def api_get_radar_tenders(
 async def api_sync_radar(
     keyword: str = Query("", description="Từ khóa quét e-GP"),
     sector: str = Query("", description="Lĩnh vực quét e-GP"),
+    max_pages: int = Query(8, ge=1, le=20, description="Số trang quét e-GP (6=nhanh ~60, 12=mở rộng ~120, 20=sâu ~200)"),
+    page_size: int = Query(15, ge=1, le=100),
 ):
     vault = load_vault()
-    cache_state = await sync_radar_feed(keyword=keyword, sector=sector)
-    return build_radar_feed_response(vault=vault, cache_state=cache_state)
+    cache_state = await sync_radar_feed(keyword=keyword, sector=sector, max_pages=max_pages)
+    return build_radar_feed_response(vault=vault, cache_state=cache_state, page=1, page_size=page_size)
+
+
+@app.post("/api/radar/import-file", response_model=RadarFeedResponse)
+async def api_import_radar_file(file: UploadFile = File(...)):
+    raw = await file.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Tệp danh sách gói thầu rỗng.")
+    try:
+        _, cache_state = import_real_tenders_from_file(file.filename or "egp_export.xlsx", raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    vault = load_vault()
+    return build_radar_feed_response(vault=vault, cache_state=cache_state, page=1, page_size=15)
+
+
+@app.get("/api/radar/tenders/{bid_code}/report", response_model=RadarTenderReportResponse)
+def api_get_radar_tender_report(bid_code: str):
+    vault = load_vault()
+    report = build_instant_tender_report(bid_code=bid_code, vault=vault)
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy gói thầu '{bid_code}' trong bộ nhớ Radar.",
+        )
+    return report
+
+
+@app.post("/api/radar/tenders/{bid_code}/simulate", response_model=RadarTenderReportResponse)
+def api_simulate_radar_tender(bid_code: str, assumptions: FinanceAssumptions):
+    vault = load_vault()
+    report = build_instant_tender_report(
+        bid_code=bid_code,
+        vault=vault,
+        custom_assumptions=assumptions,
+    )
+    if report is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy gói thầu '{bid_code}' trong bộ nhớ Radar.",
+        )
+    return report
+
+
+@app.post("/api/radar/tenders/{bid_code}/auto-optimize", response_model=AutoOptimizeResult)
+def api_auto_optimize_radar_tender(
+    bid_code: str,
+    assumptions: Optional[FinanceAssumptions] = Body(default=None),
+):
+    """1-click pure-Python auto-optimizer (0 LLM tokens, never consumes DAILY_LLM_QUOTA)."""
+    vault = load_vault()
+    result = auto_optimize_radar_tender(
+        bid_code=bid_code,
+        vault=vault,
+        custom_assumptions=assumptions,
+    )
+    if result is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy gói thầu '{bid_code}' trong bộ nhớ Radar.",
+        )
+    return result
 
 
 @app.post("/api/radar/lookup")
@@ -274,7 +436,7 @@ async def api_lookup_radar(payload: RadarLookupRequest):
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    cache_state = get_cached_or_bootstrap_radar_state()
+    cache_state = get_cached_radar_state_only()
     feed = build_radar_feed_response(vault=vault, cache_state=cache_state)
     return {
         "tender": tender,
@@ -301,12 +463,19 @@ async def api_open_radar_deep_audit(
         override_fast_model=x_llm_fast_model,
         override_pro_model=x_llm_pro_model,
     )
-    return await open_radar_tender_deep_audit(
-        bid_code=bid_code,
-        vault=vault,
-        llm_config=llm_cfg,
-        execute_pipeline_fn=execute_real_pipeline,
-    )
+    def _quota_guarded_pipeline(*args: Any, **kwargs: Any):
+        _check_and_consume_daily_llm_quota()
+        return execute_real_pipeline(*args, **kwargs)
+
+    try:
+        return await open_radar_tender_deep_audit(
+            bid_code=bid_code,
+            vault=vault,
+            llm_config=llm_cfg,
+            execute_pipeline_fn=_quota_guarded_pipeline,
+        )
+    except MuasamcongUnavailableError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
 # ------------------------------------------------------------------
@@ -330,6 +499,17 @@ def api_seed_test_vault():
 @app.delete("/api/vault", response_model=CapabilityVault)
 def api_clear_vault():
     return clear_vault()
+
+
+@app.patch("/api/vault/personnel/{person_id}/assignment", response_model=CapabilityVault)
+def api_patch_personnel_assignment(person_id: str, patch: PersonnelAssignmentPatch):
+    updated = update_personnel_assignment(person_id, patch)
+    if updated is None:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Không tìm thấy nhân sự mã '{person_id}' trong Kho Năng lực.",
+        )
+    return updated
 
 
 @app.post("/api/vault/import-excel")
@@ -408,6 +588,31 @@ def api_simulate_run_finance(run_id: str, assumptions: FinanceAssumptions):
     run.finance_simulation = sim
     run = enrich_run_with_enterprise_checks(run, vault)
     return save_run(run)
+
+
+@app.post("/api/runs/{run_id}/auto-optimize", response_model=AutoOptimizeResult)
+def api_auto_optimize_run(
+    run_id: str,
+    assumptions: Optional[FinanceAssumptions] = Body(default=None),
+):
+    run = load_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Không tìm thấy phiên phân tích.")
+    vault = load_vault()
+    base_assumptions = assumptions or (
+        run.finance_simulation.assumptions
+        if run.finance_simulation is not None
+        else build_default_assumptions(run, vault)
+    )
+    opt = auto_optimize_bid(
+        assumptions=base_assumptions,
+        vault=vault,
+        tender_title=run.metadata.package_name or "",
+        closing_date=run.metadata.closing_date or None,
+    )
+    run.finance_simulation = opt.simulation
+    save_run(run)
+    return opt
 
 
 @app.patch("/api/runs/{run_id}", response_model=AnalysisRun)
@@ -558,6 +763,7 @@ async def api_analyze(
 
     parse_seconds = time.perf_counter() - t_parse0
     vault = load_vault()
+    _check_and_consume_daily_llm_quota()
 
     try:
         run = execute_real_pipeline(

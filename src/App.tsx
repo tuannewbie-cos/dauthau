@@ -7,6 +7,7 @@ import { LlmConfigModal } from './components/LlmConfigModal';
 import { PinUnlockModal } from './components/PinUnlockModal';
 import { SovereignTelemetryDrawer } from './components/SovereignTelemetryDrawer';
 import { RadarView } from './views/RadarView';
+import { PersonnelProjectsView } from './views/PersonnelProjectsView';
 import { DecisionCommandView } from './views/DecisionCommandView';
 import { SplitAuditView } from './views/SplitAuditView';
 import { DraftingStudioView } from './views/DraftingStudioView';
@@ -24,18 +25,19 @@ const AppShell: React.FC = () => {
   }, [activeView]);
 
   return (
-    <div className="h-screen w-screen overflow-hidden flex bg-[#F8FAFC] text-[#0F172A]">
+    <div className="flex w-full h-screen overflow-hidden bg-[#F8FAFC] text-[#0F172A]">
       <Sidebar />
 
       <div className="flex-1 flex flex-col min-w-0 h-screen overflow-hidden">
         <TopHeader />
         <main
           ref={mainRef}
-          className={`flex-1 min-w-0 min-h-0 ${
+          className={`flex-1 min-w-0 min-h-0 overflow-x-hidden ${
             activeView === 'audit' ? 'overflow-hidden' : 'overflow-y-auto'
           }`}
         >
           {activeView === 'radar' && <RadarView />}
+          {activeView === 'personnel' && <PersonnelProjectsView />}
           {activeView === 'decision' && <DecisionCommandView />}
           {activeView === 'audit' && <SplitAuditView />}
           {activeView === 'drafting' && <DraftingStudioView />}

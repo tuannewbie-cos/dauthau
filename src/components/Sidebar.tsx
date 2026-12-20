@@ -1,6 +1,7 @@
 import React from 'react';
 import {
   Radar,
+  Users,
   LayoutDashboard,
   SplitSquareHorizontal,
   FileText,
@@ -19,6 +20,7 @@ export const Sidebar: React.FC = () => {
     runSummaries,
     radarFeed,
     vault,
+    busyPersonnelCount,
     hitlResolvedCount,
     hitlTotalBlocking,
     isLlmReady,
@@ -46,6 +48,17 @@ export const Sidebar: React.FC = () => {
           {radarCount}
         </span>
       ),
+    },
+    {
+      id: 'personnel',
+      label: 'Nhân sự & Dự án',
+      icon: <Users className="w-5 h-5" strokeWidth={1.6} />,
+      badge:
+        busyPersonnelCount > 0 ? (
+          <span className="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A] tabular-nums whitespace-nowrap">
+            {busyPersonnelCount} bận
+          </span>
+        ) : undefined,
     },
     {
       id: 'decision',
@@ -91,9 +104,9 @@ export const Sidebar: React.FC = () => {
   ];
 
   return (
-    <aside className="w-[264px] shrink-0 bg-[#FFFFFF] border-r border-[#E2E8F0] flex flex-col h-screen select-none">
+    <aside className="w-[256px] shrink-0 overflow-x-hidden bg-[#FFFFFF] border-r border-[#E2E8F0] flex flex-col h-screen select-none">
       {/* Zone 1: Brand Header (h-16, aligned cleanly with TopHeader h-16) */}
-      <div className="h-16 px-5 border-b border-[#E2E8F0] flex items-center gap-3 shrink-0">
+      <div className="h-16 px-4 border-b border-[#E2E8F0] flex items-center gap-3 shrink-0 min-w-0">
         <div className="w-8 h-8 rounded bg-[#0B1F3A] flex items-center justify-center shrink-0">
           <svg
             width="18"
@@ -137,7 +150,7 @@ export const Sidebar: React.FC = () => {
               key={item.id}
               type="button"
               onClick={() => setActiveView(item.id)}
-              className={`relative w-full text-left px-3.5 py-3 rounded-md transition-colors flex items-center gap-3 ${
+              className={`relative w-full text-left px-3 py-2.5 rounded-md transition-colors flex items-center gap-2 ${
                 isActive
                   ? 'bg-[#F1F5F9] text-[#0B1F3A] font-semibold'
                   : 'bg-transparent text-[#334155] hover:bg-[#F8FAFC] hover:text-[#0F172A] font-medium'
@@ -156,7 +169,7 @@ export const Sidebar: React.FC = () => {
               >
                 {item.icon}
               </span>
-              <span className="flex-1 min-w-0 text-[14.5px] leading-snug truncate">
+              <span className="flex-1 min-w-0 text-[14px] leading-snug whitespace-nowrap">
                 {item.label}
               </span>
               {item.badge && <span className="shrink-0">{item.badge}</span>}
@@ -166,14 +179,14 @@ export const Sidebar: React.FC = () => {
       </nav>
 
       {/* Zone 3: Bottom Admin & Company Utility Dock */}
-      <div className="mt-auto p-4 border-t border-[#E2E8F0] bg-[#F8FAFC] space-y-3 shrink-0">
+      <div className="mt-auto px-4 py-4 border-t border-[#E2E8F0] bg-[#F8FAFC] space-y-3 shrink-0 min-w-0 overflow-x-hidden">
         <button
           type="button"
           onClick={() => setActiveView('vault')}
-          className="w-full text-left group"
+          className="w-full min-w-0 text-left group block overflow-hidden"
         >
-          <div className="text-[13px] text-[#64748B]">Hồ sơ công ty</div>
-          <div className="text-[14px] font-semibold text-[#0F172A] group-hover:text-[#1D4ED8] truncate mt-0.5 transition-colors">
+          <div className="text-[12.5px] text-[#64748B] truncate">Hồ sơ công ty</div>
+          <div className="text-[13.5px] font-semibold text-[#0F172A] group-hover:text-[#1D4ED8] overflow-hidden text-ellipsis whitespace-nowrap mt-0.5 transition-colors">
             {vault.company_name || 'Chưa khai báo'}
           </div>
         </button>
@@ -183,28 +196,28 @@ export const Sidebar: React.FC = () => {
         <button
           type="button"
           onClick={() => setLlmModalOpen(true)}
-          className="w-full px-3 py-2.5 rounded-md border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F1F5F9] transition-colors flex items-center justify-between gap-2 text-left"
+          className="w-full min-w-0 px-3 py-2.5 rounded-md border border-[#E2E8F0] bg-[#FFFFFF] hover:bg-[#F1F5F9] transition-colors flex items-center justify-between gap-2 text-left overflow-hidden"
           title="Mở bảng quản trị kết nối mô hình AI"
         >
-          <span className="flex items-center gap-2 min-w-0">
+          <span className="flex items-center gap-2 min-w-0 flex-1 overflow-hidden">
             <Settings className="w-4 h-4 text-[#64748B] shrink-0" strokeWidth={1.6} />
-            <span className="min-w-0">
-              <span className="block text-[13.5px] font-medium text-[#334155] truncate">
+            <span className="min-w-0 flex-1 overflow-hidden">
+              <span className="block text-[13px] font-medium text-[#334155] truncate">
                 Quản trị Kết nối AI
               </span>
-              {!backendError && backendHealth?.server_llm_configured && (
-                <span className="block text-[11.5px] font-medium text-[#0F766E] truncate">
-                  Sẵn sàng (Máy chủ {backendHealth.server_llm_provider || 'OpenAI'})
+              {!backendError && isLlmReady && (
+                <span className="block text-[11px] font-medium text-[#0F766E] truncate">
+                  Kết nối AI: Sẵn sàng
                 </span>
               )}
             </span>
           </span>
           <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
+            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
               backendError
                 ? 'bg-[#B91C1C]'
                 : isLlmReady
-                  ? 'bg-[#0F766E]'
+                  ? 'bg-[#10B981]'
                   : 'bg-[#D97706]'
             }`}
             title={

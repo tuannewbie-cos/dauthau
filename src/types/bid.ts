@@ -1,4 +1,4 @@
-export type NavView = 'radar' | 'decision' | 'audit' | 'drafting' | 'vault' | 'triage';
+export type NavView = 'radar' | 'personnel' | 'decision' | 'audit' | 'drafting' | 'vault' | 'triage';
 
 export type Severity = 'critical' | 'warning' | 'pass';
 export type QuadrantCode = 'GO' | 'WARN_TRAP' | 'CONSORTIUM' | 'NO_GO';
@@ -16,6 +16,8 @@ export interface BackendHealth {
   server_llm_configured?: boolean;
   server_llm_provider?: string;
   pin_required?: boolean;
+  daily_llm_quota?: number;
+  daily_llm_used?: number;
   default_base_url: string;
   default_fast_model: string;
   default_pro_model: string;
@@ -30,6 +32,7 @@ export interface RadarFlag {
     | 'revenue'
     | 'overtrading'
     | 'similar_contract'
+    | 'domain_mismatch'
     | 'personnel_cert'
     | 'personnel_conflict'
     | 'timeline'
@@ -51,6 +54,7 @@ export interface RadarScoredTender {
   procuring_entity: string;
   investor: string;
   sector: string;
+  selection_method?: string;
   estimated_price_vnd: number | null;
   contract_type: string;
   duration_months: number | null;
@@ -70,12 +74,36 @@ export interface RadarScoredTender {
   yellow_flags: RadarFlag[];
   days_remaining: number | null;
   existing_run_id: string | null;
+  domain_match?: boolean | null;
   score_breakdown: Record<string, number>;
 }
 
-export interface RadarFeedResponse {
+export interface RadarSummaryCounts {
+  go_count: number;
+  warning_count: number;
+  jv_count: number;
+  nogo_count: number;
+  red_flag_tenders: number;
+}
+
+export type RadarSyncSource = 'live_egp' | 'cached_sync' | 'imported_real' | 'sync_error';
+
+export interface RadarSyncMeta {
   last_synced_at: string;
-  sync_source: 'live_egp' | 'cached_sync' | 'sync_blocked_fallback';
+  sync_source: RadarSyncSource;
+  message: string;
+}
+
+export interface RadarFeedResponse {
+  items: RadarScoredTender[];
+  total: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
+  summary: RadarSummaryCounts;
+  sync_meta: RadarSyncMeta;
+  last_synced_at: string;
+  sync_source: RadarSyncSource;
   sync_message: string;
   total_count: number;
   filtered_count: number;
@@ -85,9 +113,63 @@ export interface RadarFeedResponse {
   tenders: RadarScoredTender[];
 }
 
+export interface RadarCriteriaItem {
+  id: string;
+  title: string;
+  score: number;
+  max_score: number;
+  status: 'PASS' | 'WARN' | 'FAIL';
+  formula: string;
+  detail: string;
+}
+
+export interface RadarReportPersonnelItem {
+  id: string;
+  full_name: string;
+  role: string;
+  salary_vnd?: number | null;
+  certificate_name: string;
+  expiry_date: string;
+  current_project: string;
+  project_code: string;
+  busy_from?: string | null;
+  busy_until?: string | null;
+  allocation_pct: number;
+  availability_status: 'busy' | 'freeing_soon' | 'available';
+  reason: string;
+  cert_expired_before_closing: boolean;
+  busy_conflict_with_closing: boolean;
+}
+
+export interface RadarTenderReport {
+  tender: RadarScoredTender;
+  countdown_label: string;
+  criteria_breakdown: RadarCriteriaItem[];
+  finance_simulation: FinanceSimulationResult;
+  red_flags: RadarFlag[];
+  yellow_flags: RadarFlag[];
+  available_personnel: RadarReportPersonnelItem[];
+  busy_or_ineligible_personnel: RadarReportPersonnelItem[];
+  vault_empty: boolean;
+  vault_company_name: string;
+  synced_at?: string;
+  sync_source?: string;
+  generated_in_ms: number;
+}
+
+export interface PersonnelAssignmentPayload {
+  current_project: string;
+  project_code?: string;
+  busy_from?: string | null;
+  busy_until?: string | null;
+  allocation_pct?: number;
+  notes?: string;
+  release_to_available?: boolean;
+}
+
 export interface RadarLookupResponse {
   tender: RadarScoredTender;
-  sync_source: 'live_egp' | 'cached_sync' | 'sync_blocked_fallback';
+  sync_source: RadarSyncSource;
   sync_message: string;
   feed: RadarFeedResponse;
 }
@@ -123,7 +205,12 @@ export interface VaultEngineer {
   certificates?: VaultCertificate[];
   experience_years: number;
   current_project?: string;
-  busy_until?: string;
+  project_code?: string;
+  busy_from?: string | null;
+  busy_until?: string | null;
+  allocation_pct?: number;
+  notes?: string;
+  availability_status?: 'busy' | 'freeing_soon' | 'available';
 }
 
 export interface DetectedSheetMapping {
@@ -146,7 +233,12 @@ export interface DetectedExcelSheet {
 export interface VaultExcelImportPreview {
   detected_sheets: DetectedExcelSheet[];
   parsed_data: {
-    company_info: Partial<Pick<CapabilityVault, 'company_name' | 'tax_code' | 'credit_limit_vnd' | 'iso_certifications'>>;
+    company_info: Partial<
+      Pick<
+        CapabilityVault,
+        'company_name' | 'tax_code' | 'credit_limit_vnd' | 'iso_certifications' | 'business_sectors'
+      >
+    >;
     personnel: VaultEngineer[];
     financials: VaultFinancialYear[];
     contracts: VaultSimilarContract[];
@@ -188,6 +280,7 @@ export interface CapabilityVault {
   tax_code: string;
   credit_limit_vnd: number;
   iso_certifications: string;
+  business_sectors?: string[];
   is_sample_profile: boolean;
   updated_at: string;
   engineers: VaultEngineer[];
@@ -355,6 +448,7 @@ export interface FinanceAssumptions {
   boq_cost_is_estimated: boolean;
   hidden_gap_cost_vnd: number;
   personnel_allocation_pct: number;
+  team_size?: number | null;
   assigned_engineer_ids: string[];
   monthly_labor_fallback_vnd: number;
   competition_level: 'low' | 'medium' | 'high';
@@ -363,6 +457,8 @@ export interface FinanceAssumptions {
   staged_payments: boolean;
   downside_inflation_pct: number;
   severe_inflation_pct: number;
+  corporate_tax_rate_pct?: number;
+  unpriced_boq_reserve_pct?: number;
 }
 
 export interface MonthlyCashflowPoint {
@@ -403,6 +499,8 @@ export interface FinanceSimulationResult {
   bid_price_vnd: number;
   cost_personnel_vnd: number;
   personnel_cost_source: string;
+  assigned_staff_count?: number;
+  available_pool_count?: number;
   cost_boq_vnd: number;
   cost_hidden_vnd: number;
   cost_admin_vnd: number;
@@ -420,6 +518,40 @@ export interface FinanceSimulationResult {
   monthly_series: MonthlyCashflowPoint[];
   scenarios: StressScenarioResult[];
   pricing_curve: PricingCurvePoint[];
+  duration_ms: number;
+}
+
+export interface AutoOptimizeRosterItem {
+  id: string;
+  full_name: string;
+  role: string;
+  salary_vnd: number;
+  certificate_name: string;
+  expiry_date: string;
+  fit_reason: string;
+}
+
+export interface AutoOptimizeResult {
+  optimal_discount_pct: number;
+  optimal_bid_price_vnd: number;
+  expected_profit_vnd: number;
+  win_probability_pct: number;
+  net_profit_vnd: number;
+  net_margin_pct: number;
+  downside_net_profit_vnd: number;
+  constraints_satisfied: boolean;
+  constraint_note: string;
+  team_size: number;
+  selected_roster: AutoOptimizeRosterItem[];
+  roster_monthly_salary_vnd: number;
+  roster_total_labor_cost_vnd: number;
+  current_advance_pct: number;
+  suggested_advance_pct: number;
+  savings_financing_vnd: number;
+  savings_peak_deficit_vnd: number;
+  negotiation_advice: string;
+  bullets: string[];
+  simulation: FinanceSimulationResult;
   duration_ms: number;
 }
 
