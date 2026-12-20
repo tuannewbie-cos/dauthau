@@ -42,8 +42,20 @@ interface RadarReportViewProps {
 
 function extractHHmm(iso?: string): string {
   if (!iso) return '';
-  const m = iso.match(/(\d{2}:\d{2})/);
-  return m ? m[1] : iso;
+  const trimmed = iso.trim();
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = hasTz ? trimmed : `${trimmed.replace(' ', 'T')}Z`;
+  const dt = new Date(normalized);
+  if (!Number.isNaN(dt.getTime())) {
+    return new Intl.DateTimeFormat('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(dt);
+  }
+  const m = trimmed.match(/(\d{2}:\d{2})/);
+  return m ? m[1] : trimmed;
 }
 
 function buildVerdictReason(

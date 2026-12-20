@@ -33,8 +33,21 @@ type FlagFilter = 'all' | 'red_flags' | 'yellow_flags' | 'no_red_flags';
 type SortOption = 'score_desc' | 'closing_asc' | 'price_desc' | 'newest';
 
 function extractHHmm(iso: string): string {
-  const m = iso.match(/(\d{2}:\d{2})/);
-  return m ? m[1] : iso;
+  if (!iso) return '';
+  const trimmed = iso.trim();
+  const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(trimmed);
+  const normalized = hasTz ? trimmed : `${trimmed.replace(' ', 'T')}Z`;
+  const dt = new Date(normalized);
+  if (!Number.isNaN(dt.getTime())) {
+    return new Intl.DateTimeFormat('vi-VN', {
+      timeZone: 'Asia/Ho_Chi_Minh',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    }).format(dt);
+  }
+  const m = trimmed.match(/(\d{2}:\d{2})/);
+  return m ? m[1] : trimmed;
 }
 
 function getScorePalette(score: number | null, rec: RadarScoredTender['recommendation']) {
