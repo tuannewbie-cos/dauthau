@@ -990,6 +990,68 @@ class RadarAndProductionTest(unittest.TestCase):
             r_opt2 = self.client.post("/api/radar/tenders/IB2600880001-00/auto-optimize")
             self.assertEqual(r_opt2.status_code, 200)
 
+    def test_13_empty_vault_live_radar_and_admin_reset_endpoint(self) -> None:
+        """
+        Verify:
+        1. Empty vault (0 staff, 0 BCTC, 0 contracts) + Radar tenders works cleanly with zero crashes / NaN
+           and returns full E-TBMT report + official portal URL.
+        2. POST /api/admin/reset-data respects APP_ACCESS_PIN, clears vault.json / runs/* / uploads/*,
+           preserves .gitkeep, and does NOT delete radar_cache.json.
+        """
+        import math
+
+        _seed_isolated_test_tenders(4)
+
+        # Confirm vault is strictly empty on fresh startup (never auto-seeded!)
+        r_vault = self.client.get("/api/vault")
+        self.assertEqual(r_vault.status_code, 200)
+        v_data = r_vault.json()
+        self.assertEqual(v_data["company_name"], "")
+        self.assertEqual(v_data["engineers"], [])
+        self.assertEqual(v_data["financials"], [])
+        self.assertEqual(v_data["similar_contracts"], [])
+
+        # Radar list + tender report work smoothly with empty vault (0 NaN, valid E-TBMT profile)
+        r_feed = self.client.get("/api/radar/tenders")
+        self.assertEqual(r_feed.status_code, 200)
+        feed = r_feed.json()
+        self.assertTrue(feed["vault_empty"])
+        self.assertEqual(feed["total"], 4)
+        self.assertIsNone(feed["items"][0]["suitability_score"])
+
+        r_rep = self.client.get("/api/radar/tenders/IB26900000-00/report")
+        self.assertEqual(r_rep.status_code, 200, r_rep.text)
+        rep = r_rep.json()
+        self.assertTrue(rep["vault_empty"])
+        self.assertIn("muasamcong.mof.gov.vn", rep["tender"]["official_portal_url"])
+        self.assertFalse(math.isnan(rep["finance_simulation"]["net_profit_vnd"]))
+        self.assertEqual(rep["available_personnel"], [])
+
+        # Create vault + dummy run/upload + .gitkeep files, then call POST /api/admin/reset-data
+        storage_mod.save_vault(_make_strong_vault())
+        (self.runs_dir / ".gitkeep").write_text("", encoding="utf-8")
+        (self.uploads_dir / ".gitkeep").write_text("", encoding="utf-8")
+        (self.runs_dir / "dummy_run.json").write_text("{}", encoding="utf-8")
+        (self.uploads_dir / "dummy.pdf").write_bytes(b"%PDF-1.4")
+
+        with mock.patch.dict(os.environ, {"APP_ACCESS_PIN": "445566"}, clear=False):
+            # Missing PIN -> 401
+            self.assertEqual(self.client.post("/api/admin/reset-data").status_code, 401)
+            # Correct PIN -> 200 & wipes user data while preserving .gitkeep and radar_cache.json
+            r_rst = self.client.post("/api/admin/reset-data", headers={"X-Access-Pin": "445566"})
+            self.assertEqual(r_rst.status_code, 200, r_rst.text)
+            body = r_rst.json()
+            self.assertTrue(body["ok"])
+            self.assertEqual(body["deleted_runs"], 1)
+            self.assertEqual(body["deleted_uploads"], 1)
+            self.assertFalse(self.vault_path.exists())
+            self.assertTrue((self.runs_dir / ".gitkeep").exists())
+            self.assertTrue((self.uploads_dir / ".gitkeep").exists())
+            self.assertFalse((self.runs_dir / "dummy_run.json").exists())
+            self.assertFalse((self.uploads_dir / "dummy.pdf").exists())
+            # Live Radar cache remains intact
+            self.assertTrue(storage_mod.get_radar_cache_path().exists())
+
 
 if __name__ == "__main__":
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(RadarAndProductionTest)

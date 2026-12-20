@@ -175,6 +175,44 @@ def clear_vault() -> CapabilityVault:
     return empty
 
 
+def reset_all_user_data() -> dict:
+    """
+    Wipe all company/staff/run/upload data cleanly while preserving directory .gitkeep files
+    and leaving live Radar cache untouched.
+    """
+    ensure_data_dirs()
+    deleted_runs = 0
+    deleted_uploads = 0
+    vault_removed = False
+
+    if VAULT_PATH.exists():
+        VAULT_PATH.unlink()
+        vault_removed = True
+
+    for fp in RUNS_DIR.iterdir():
+        if fp.name == ".gitkeep":
+            continue
+        if fp.is_file():
+            fp.unlink()
+            deleted_runs += 1
+
+    for fp in UPLOADS_DIR.iterdir():
+        if fp.name == ".gitkeep":
+            continue
+        if fp.is_file():
+            fp.unlink()
+            deleted_uploads += 1
+
+    return {
+        "ok": True,
+        "vault_removed": vault_removed,
+        "deleted_runs": deleted_runs,
+        "deleted_uploads": deleted_uploads,
+        "vault": CapabilityVault().model_dump(),
+        "message": "Đã đặt lại toàn bộ Hồ sơ Doanh nghiệp, Nhân sự và Lịch sử thẩm định về trạng thái trống (giữ nguyên Radar gói thầu trực tiếp).",
+    }
+
+
 def create_editable_test_vault() -> CapabilityVault:
     """Explicitly labeled editable test profile created ONLY when user clicks the test-profile button."""
     vault = CapabilityVault(

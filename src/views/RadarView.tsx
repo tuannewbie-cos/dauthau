@@ -490,7 +490,7 @@ export const RadarView: React.FC = () => {
           />
           {isVaultEmpty ? (
             <span className="font-medium">
-              Nhập Hồ sơ Năng lực / Excel nhân sự để tự chấm điểm 0–100 &amp; mô phỏng lợi nhuận
+              Chưa có Hồ sơ Năng lực &amp; Nhân sự — Tải file Excel hoặc nhập mới để tự động chấm điểm 0–100 &amp; tính giá vốn.
             </span>
           ) : (
             <span className="truncate">

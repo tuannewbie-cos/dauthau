@@ -62,6 +62,7 @@ from .storage import (
     load_run,
     load_vault,
     mask_pii,
+    reset_all_user_data,
     save_run,
     save_uploaded_file,
     save_vault,
@@ -499,6 +500,13 @@ def api_seed_test_vault():
 @app.delete("/api/vault", response_model=CapabilityVault)
 def api_clear_vault():
     return clear_vault()
+
+
+@app.post("/api/admin/reset-data")
+def api_admin_reset_data(x_access_pin: Optional[str] = Header(None)):
+    """Protected admin utility to reset vault.json, runs/*, and uploads/* without touching live Radar."""
+    _verify_access_pin(x_access_pin)
+    return reset_all_user_data()
 
 
 @app.patch("/api/vault/personnel/{person_id}/assignment", response_model=CapabilityVault)
