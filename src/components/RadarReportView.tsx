@@ -6,17 +6,13 @@ import {
   UploadCloud,
   CheckCircle2,
   AlertTriangle,
-  AlertOctagon,
   ShieldAlert,
   Clock,
   Building2,
-  Users,
   SlidersHorizontal,
   TrendingUp,
   TrendingDown,
   Loader2,
-  Briefcase,
-  ArrowRight,
   Target,
   X,
 } from 'lucide-react';
@@ -30,6 +26,7 @@ import { AutoOptimizeResult, FinanceAssumptions, RadarTenderReport } from '../ty
 import { SCurveCashflowSVG } from './SCurveCashflowSVG';
 import { PricingCurveSVG } from './PricingCurveSVG';
 import { VndCurrencyInput } from './VndCurrencyInput';
+import { RadarPersonnelSection } from './RadarPersonnelSection';
 import { exportRadarReportDoc, formatVndCompact } from '../utils/exporters';
 import { formatVndWords } from '../utils/currency';
 
@@ -998,132 +995,13 @@ export const RadarReportView: React.FC<RadarReportViewProps> = ({
       </section>
 
       {/* SECTION 5: Personnel Readiness Split for THIS Tender's Closing Date */}
-      <section className="bg-[#FFFFFF] border border-[#E2E8F0] rounded-lg p-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-[17px] font-bold text-[#0F172A]">
-              4. Bảng Phân bổ Nhân sự Khả dụng tại ngày đóng thầu ({t.closing_date || 'Chưa rõ'})
-            </h2>
-            <p className="text-[13.5px] text-[#64748B] mt-0.5">
-              Tự động tách rõ nhân sự có thể huy động ngay và nhân sự đang bận dự án khác / hết hạn chứng chỉ.
-            </p>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setActiveView('personnel')}
-            className="h-9 px-3.5 rounded-md border border-[#CBD5E1] bg-[#F8FAFC] hover:bg-[#F1F5F9] text-[13px] font-semibold text-[#0B1F3A] inline-flex items-center gap-1.5"
-          >
-            <Users className="w-4 h-4 text-[#1D4ED8]" />
-            <span>Điều phối Nhân sự &amp; Dự án</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {/* Available Personnel */}
-          <div className="rounded-lg border border-[#99F6E4] bg-[#F0FDFA]/40 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="text-[14.5px] font-bold text-[#0F766E] flex items-center gap-2">
-                <CheckCircle2 className="w-4.5 h-4.5" />
-                <span>Nhân sự Sẵn sàng ({report.available_personnel.length})</span>
-              </div>
-              <span className="text-[12px] text-[#0F766E] font-medium">Có thể huy động ngay</span>
-            </div>
-
-            {report.available_personnel.length === 0 ? (
-              <div className="text-[13.5px] text-[#475569] py-2">
-                Chưa có nhân sự nào thỏa mãn đồng thời rảnh lịch và còn hạn chứng chỉ tại ngày đóng thầu.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {report.available_personnel.map((p) => (
-                  <div
-                    key={p.id}
-                    className="p-3 rounded-md bg-[#FFFFFF] border border-[#CCFBF1] flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="text-[14px] font-semibold text-[#0F172A]">{p.full_name}</div>
-                      <div className="text-[12.5px] text-[#475569]">{p.role || 'Chuyên gia'}</div>
-                      <div className="font-mono text-[12.5px] font-semibold text-[#0B1F3A] mt-0.5 whitespace-nowrap tabular-nums">
-                        {formatMonthlySalaryLabel(p.salary_vnd)}
-                      </div>
-                      {p.certificate_name && (
-                        <div className="text-[12px] text-[#0F766E] mt-1">
-                          Chứng chỉ: {p.certificate_name} (Hạn: {p.expiry_date || '—'})
-                        </div>
-                      )}
-                    </div>
-                    <div className="text-right shrink-0">
-                      <span className="inline-block px-2 py-0.5 rounded bg-[#F0FDFA] text-[#0F766E] border border-[#99F6E4] text-[11.5px] font-semibold whitespace-nowrap">
-                        Sẵn sàng
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Busy or Ineligible Personnel */}
-          <div className="rounded-lg border border-[#FECACA] bg-[#FEF2F2]/40 p-4 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="text-[14.5px] font-bold text-[#B91C1C] flex items-center gap-2">
-                <AlertOctagon className="w-4.5 h-4.5" />
-                <span>
-                  Đang bận dự án khác / Hết hạn chứng chỉ ({report.busy_or_ineligible_personnel.length})
-                </span>
-              </div>
-            </div>
-
-            {report.busy_or_ineligible_personnel.length === 0 ? (
-              <div className="text-[13.5px] text-[#0F766E] py-2">
-                Không có nhân sự nào trùng lịch dự án hoặc hết hạn chứng chỉ cho gói thầu này.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {report.busy_or_ineligible_personnel.map((p) => (
-                  <div
-                    key={p.id}
-                    className="p-3 rounded-md bg-[#FFFFFF] border border-[#FECACA] space-y-1.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="text-[14px] font-semibold text-[#0F172A]">{p.full_name}</div>
-                        <div className="text-[12.5px] text-[#475569]">{p.role || 'Chuyên gia'}</div>
-                      </div>
-                      <div className="flex flex-wrap justify-end gap-1">
-                        {p.busy_conflict_with_closing && (
-                          <span className="px-2 py-0.5 rounded bg-[#FFFBEB] text-[#B45309] border border-[#FDE68A] text-[11px] font-semibold">
-                            Đang bận {p.allocation_pct}%
-                          </span>
-                        )}
-                        {p.cert_expired_before_closing && (
-                          <span className="px-2 py-0.5 rounded bg-[#FEF2F2] text-[#B91C1C] border border-[#FECACA] text-[11px] font-semibold">
-                            Hết hạn chứng chỉ
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {p.current_project && (
-                      <div className="text-[12.5px] text-[#0B1F3A] flex items-center gap-1.5">
-                        <Briefcase className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
-                        <span>
-                          <strong>Dự án đang giữ:</strong> {p.current_project}
-                          {p.busy_until ? ` (đến ${p.busy_until})` : ''}
-                        </span>
-                      </div>
-                    )}
-
-                    <div className="text-[12.5px] text-[#991B1B] leading-relaxed">{p.reason}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </section>
+      <RadarPersonnelSection
+        bidCode={t.bid_code}
+        closingDate={t.closing_date}
+        availablePersonnel={report.available_personnel}
+        busyOrIneligiblePersonnel={report.busy_or_ineligible_personnel}
+        onManagePersonnel={() => setActiveView('personnel')}
+      />
     </div>
   );
 };
